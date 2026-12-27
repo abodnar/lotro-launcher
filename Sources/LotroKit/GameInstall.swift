@@ -1,0 +1,47 @@
+import Foundation
+
+public enum LocateError: Error, Equatable {
+    case crossOverMissing, bottleMissing, gameMissing
+}
+
+/// Where the game lives and the CrossOver tool that runs it.
+public struct GameInstall: Sendable, Equatable {
+    public let wine: URL
+    public let bottleName: String
+    public let gameFolder: URL
+
+    public init(wine: URL, bottleName: String, gameFolder: URL) {
+        self.wine = wine
+        self.bottleName = bottleName
+        self.gameFolder = gameFolder
+    }
+
+    public static func locate(crossOver: URL, bottles: URL, bottleName: String = "LOTRO") throws(LocateError) -> GameInstall {
+        let files = FileManager.default
+        let wine = crossOver.appending(path: "Contents/SharedSupport/CrossOver/bin/wine")
+        guard files.fileExists(atPath: wine.path) else { throw .crossOverMissing }
+        let bottle = bottles.appending(path: bottleName)
+        guard files.fileExists(atPath: bottle.path) else { throw .bottleMissing }
+        let game = bottle.appending(path: "drive_c/Program Files (x86)/StandingStoneGames/The Lord of the Rings Online")
+        guard files.fileExists(atPath: game.appending(path: "patchclient.dll").path) else { throw .gameMissing }
+        return GameInstall(wine: wine, bottleName: bottleName, gameFolder: game)
+    }
+
+    public struct NotInBottle: Error {}
+
+    /// CrossOver only accepts `C:\` paths for programs, not Unix ones.
+    public func windowsPath(_ relative: String) throws -> String {
+        let parts = gameFolder.pathComponents
+        guard let drive = parts.firstIndex(of: "drive_c") else { throw NotInBottle() }
+        return (["C:"] + parts[(drive + 1)...] + relative.split(separator: "/").map(String.init)).joined(separator: "\\")
+    }
+}
+
+/// The most recent world recorded by the official launcher, such as `Peregrin`.
+public func lastPlayedWorld(preferencesINI: String) -> String? {
+    for line in preferencesINI.split(whereSeparator: \.isNewline) where line.hasPrefix("WorldName_1=") {
+        let name = line.dropFirst("WorldName_1=".count).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+    return nil
+}

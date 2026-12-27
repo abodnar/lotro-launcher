@@ -1,0 +1,2 @@
+Connecting to patch.lotro.com:6015
+checking data...Failed to check data: E_NOINTERFACE(0x80004002)

@@ -1,0 +1,18 @@
+Connecting to patch.lotro.com:6015
+Checking files...files to patch: 3 bytes to download: 233864
+Patching files:
+Downloading en/LOTRO_EULA.html.
+Decrypting.
+Downloading lua51.dll.
+Decrypting.
+Downloading dpvs.dll............
+Decrypting.
+File patching complete
+checking data...data patches: 0 bytes to download: 0
+unlock: 0 empty: 0
+result code: 0x00000000
+Patching data:
+
+Data patching complete.
+All patching complete.
+

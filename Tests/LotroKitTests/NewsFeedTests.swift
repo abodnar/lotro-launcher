@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+@testable import LotroKit
+
+@Suite struct NewsFeedTests {
+    func item(_ link: String, _ description: String = "", title: String = "T") -> Data {
+        Data("<rss><channel><item><title>\(title)</title><link>\(link)</link><description>\(XML.escape(description))</description><pubDate>Thu, 24 Dec 2026 08:00:00 -0800</pubDate></item></channel></rss>".utf8)
+    }
+
+    @Test func readsAFeed() throws {
+        let news = try parseNews(try fixture("news.xml"))
+        let first = try #require(news.first)
+        #expect(first.title == "Mushroom Week: December 24th - 31st!")
+        #expect(first.link.absoluteString == "https://www.lotro.com/news/mushroom-week-en?locale=en_US")
+        #expect(first.date == ISO8601DateFormatter().date(from: "2026-12-24T16:00:00Z"))
+        #expect(first.summary == "A Week of Mushrooms! - Basket #4\n20% more mushrooms in the Shire\n30% fewer angry farmers\nNow through December 31st!\nAlso in the market:\nFresh bread & honey")
+        #expect(news.count == 5)
+        #expect(Set(news.map(\.id)).count == news.count)
+        for item in news { #expect(!item.summary.contains("<") && !item.summary.contains("&nbsp;") && !item.summary.contains("\u{200B}")) }
+    }
+
+    @Test func turnsHTMLIntoText() throws {
+        let news = try parseNews(item("https://www.lotro.com/a", "<p>Tom &amp; Jerry&#8217;s<br />new&nbsp;<a href=\"https://x.y\">link</a></p>\n<p></p><p>End &lt;3</p>"))
+        #expect(news.first?.summary == "Tom & Jerry’s\nnew link\nEnd <3")
+    }
+
+    @Test(arguments: ["http://www.lotro.com/a", "javascript:alert(1)", "file:///etc/passwd", ""]) func dropsLinksThatAreNotHTTPS(link: String) throws {
+        #expect(try parseNews(item(link)).isEmpty)
+    }
+
+    @Test func somethingElseIsNotAFeed() {
+        #expect(throws: (any Error).self) { try parseNews(Data("not xml".utf8)) }
+    }
+
+    @Test func warmingWithoutTheFileIsHarmless() async throws {
+        let folder = try TemporaryFolder()
+        #expect(await warmGameLogic(in: folder.url) == 0)
+    }
+
+    @Test func warmingReadsTheWholeFile() async throws {
+        let folder = try TemporaryFolder()
+        try Data(count: 9_000_000).write(to: folder.url.appending(path: "client_gamelogic.dat"))
+        #expect(await warmGameLogic(in: folder.url) == 9_000_000)
+    }
+}

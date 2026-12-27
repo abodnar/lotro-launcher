@@ -1,0 +1,695 @@
+import Foundation
+import LotroKit
+import Observation
+
+struct LauncherLinks: Equatable {
+    var banner, bannerTarget, community, account, support: URL?
+
+    init(_ config: LauncherConfig? = nil) {
+        func link(_ key: String) -> URL? {
+            guard let url = config?[key].flatMap({ URL(string: $0.replacing("{lang}", with: "en")) }), ["http", "https"].contains(url.scheme) else { return nil }
+            return url
+        }
+        banner = link("URL.BannerSource")
+        bannerTarget = link("URL.BannerTarget")
+        community = link("URL.Community")
+        account = link("URL.Account")
+        support = link("URL.Support")
+    }
+}
+
+/// Everything the window shows, and everything it can do.
+@MainActor @Observable final class LauncherModel {
+    enum Phase: Equatable {
+        case missing(LocateError)
+        case checking, updateAvailable, updating(PatchProgress), updateFailed(String), restoring
+        case needsSignIn(message: String?), ready
+        case signingIn, chooseSubscription([Subscription]), queued(position: Int), starting, playing
+        case busy(GameProcess), offline, patchServerSilent, error(String)
+
+        /// Whether the person can start something new.
+        var isSettled: Bool {
+            switch self {
+            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .error: true
+            default: false
+            }
+        }
+
+        /// What the activity log says. Sign-in messages come from the server, so they're left out.
+        var logLine: String {
+            switch self {
+            case .missing(let error): "Not found: \(error)"
+            case .checking: "Checking for updates"
+            case .updateAvailable: "An update is ready"
+            case .updating(let progress):
+                if progress.isStuck { "The update seems stuck" }
+                else if progress.filesDone < progress.filesTotal { "Updating \(progress.filesTotal) program files" }
+                else if progress.dataDownloaded > 0 { "Downloading game data: \(progress.dataPatches) downloads" }
+                else { "Preparing game data: \(progress.dataPatches) downloads, \(progress.bytesTotal) bytes" }
+            case .updateFailed(let reason): "The update failed: \(reason)"
+            case .restoring: "Restoring the backup"
+            case .needsSignIn(let message): message == nil ? "Waiting for sign-in" : "Waiting for sign-in after a problem"
+            case .ready: "Ready to play"
+            case .signingIn: "Signing in"
+            case .chooseSubscription(let subscriptions): "Choosing one of \(subscriptions.count) subscriptions"
+            case .queued(let position): "In the login queue at \(position)"
+            case .starting: "Starting the game"
+            case .playing: "The game is running"
+            case .busy(let process): "Waiting for another program: \(process)"
+            case .offline: "Offline"
+            case .patchServerSilent: "The patch server isn't answering"
+            case .error(let reason): "Problem: \(reason)"
+            }
+        }
+
+        /// Whether the game's files may be being changed, so quitting should wait.
+        var usesGameFiles: Bool {
+            switch self {
+            case .checking, .updating, .restoring: true
+            default: false
+            }
+        }
+    }
+
+    /// How far someone got who pressed Play or signed in while the check was still running.
+    enum Early { case idle, signingIn, waiting }
+
+    struct SignInPrompt: Equatable { let message: String?, isChecking: Bool }
+
+    private(set) var phase = Phase.checking {
+        didSet {
+            guard phase != oldValue else { return }
+            if phase.logLine != oldValue.logLine { log?.note(phase.logLine) }
+            switch phase {
+            case .checking, .updating, .ready, .signingIn, .starting: break
+            // Anything else needs a decision first, or means that someone is playing already.
+            default: if early == .waiting { early = .idle }
+            }
+            onPhaseChange?(phase)
+        }
+    }
+    private(set) var early = Early.idle
+    /// Why signing in early didn't work. Shown now, and still there when the check is done.
+    private(set) var earlyProblem: (message: String, needsPassword: Bool)?
+    private var acceptsEarly: Bool { phase == .checking && early == .idle && selectedWorld != nil }
+    private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && savedUsername != nil) }
+
+    /// Set while the sign-in fields should show, including during a check.
+    var signInPrompt: SignInPrompt? {
+        if case .needsSignIn(let message) = phase { return SignInPrompt(message: message, isChecking: false) }
+        guard acceptsEarly, earlyProblem?.needsPassword ?? !isAccountKnown else { return nil }
+        return SignInPrompt(message: earlyProblem?.message, isChecking: true)
+    }
+    var offersPlay: Bool { phase == .ready || (acceptsEarly && signInPrompt == nil) }
+
+    private(set) var worlds: [World] = []
+    private(set) var availability: [String: Bool] = [:]
+    private(set) var news: [NewsItem] = []
+    private(set) var links = LauncherLinks()
+    private(set) var savedUsername: String?
+    private(set) var hasBackup = false
+    /// Whoever is signed in now, or would be on pressing Play.
+    var accountName: String? { signedIn?.username ?? savedUsername }
+    var selectedWorld: World?
+    /// Kept here so a failed sign-in doesn't undo what was typed or chosen.
+    var signInName = ""
+    var remembersPassword = true
+    /// Set while the app waits to quit, so nothing new is started.
+    @ObservationIgnored var isQuitting = false
+    let settings: LauncherSettings
+
+    @ObservationIgnored private let log: ActivityLog?
+    @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
+    @ObservationIgnored private(set) var warming: Task<Void, Never>?
+    @ObservationIgnored private(set) var refreshingScreens: Task<Void, Never>?
+
+    @ObservationIgnored private let makeServices: (GameInstall) throws -> LauncherServices
+    @ObservationIgnored private let locate: () throws(LocateError) -> GameInstall
+    @ObservationIgnored private let quit: () -> Void
+    @ObservationIgnored private let credentials: any CredentialStore
+    @ObservationIgnored private var services: LauncherServices?
+    @ObservationIgnored private var center: Datacenter?
+    @ObservationIgnored private var config: LauncherConfig?
+    /// Whether an interrupted update or restore has been settled. Until then, only `open()` may go near the game folder.
+    @ObservationIgnored private var hasRecovered = false
+    @ObservationIgnored private var lastCheck: Date?
+    @ObservationIgnored private var stoppedUpdate = false
+    /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
+    private var signedIn: (username: String, session: Session, date: Date)?
+    @ObservationIgnored private var cancelQueueing: (() -> Void)?
+
+    private static let checkLifetime: TimeInterval = 3600
+    private static let patchingIsOff = "LOTRO's updates are turned off right now. Try again later."
+    private static let stopped = "Checking for updates was stopped."
+    private static let interrupted = "The last update didn't finish, so the game may be damaged."
+
+    init(services: @escaping (GameInstall) throws -> LauncherServices, locate: @escaping () throws(LocateError) -> GameInstall,
+         credentials: any CredentialStore, settings: LauncherSettings, log: ActivityLog? = nil, quit: @escaping () -> Void) {
+        makeServices = services
+        self.locate = locate
+        self.credentials = credentials
+        self.settings = settings
+        self.log = log
+        self.quit = quit
+    }
+
+    /// SSG can tell launchers not to run the patcher.
+    private var isPatchingOff: Bool { config?["DisablePatch"]?.lowercased() == "true" }
+
+    // MARK: Opening
+
+    func open() async {
+        phase = .checking
+        earlyProblem = nil
+        hasRecovered = false
+        let services: LauncherServices
+        do {
+            services = try makeServices(try locate())
+        } catch let error as LocateError {
+            phase = .missing(error)
+            return
+        } catch {
+            phase = .error(Self.message(for: error))
+            return
+        }
+        self.services = services
+        savedUsername = credentials.savedUsername()
+        log?.hide([savedUsername].compactMap(\.self))
+        let isOnline = await loadServerInformation(services)
+        // Nothing may touch the game folder while something else might be using it.
+        guard await waitUntilIdle(services) else { return }
+        do {
+            let state = try services.recover()
+            try services.expireBackup()
+            hasRecovered = true
+            refreshBackup(services)
+            if state.activity != .idle {
+                phase = .updateFailed(Self.interrupted)
+                return
+            }
+        } catch {
+            phase = .error("The backups couldn't be checked, so nothing was changed. \(Self.message(for: error))")
+            return
+        }
+        guard isOnline else { phase = .offline; return }
+        await check(services)
+        await playIfWaiting()
+    }
+
+    func retry() async {
+        switch phase {
+        case .updateFailed: await patchAgain(isRepair: false)
+        case .error where center != nil && hasRecovered:
+            // Without a finished check, there's no saying that the game is up to date.
+            if lastCheck == nil, let services { await check(services) } else { becomeReady() }
+        case .missing, .offline, .patchServerSilent, .error: await open()
+        default: break
+        }
+        await playIfWaiting()
+    }
+
+    private func loadServerInformation(_ services: LauncherServices) async -> Bool {
+        do {
+            let center = try await services.datacenter()
+            let config = try await services.config(center.configURL)
+            self.center = center
+            self.config = config
+            worlds = center.worlds
+            links = LauncherLinks(config)
+            async let latest = try? services.news(config)
+            availability = await Self.availability(of: center.worlds, status: services.status)
+            news = await latest ?? news
+            selectedWorld = selectedWorld.flatMap { matchWorld($0.id, in: worlds) }
+                ?? (settings.lastWorld ?? services.lastPlayedWorld()).flatMap { matchWorld($0, in: worlds) }
+                ?? worlds.first { availability[$0.id] == true } ?? worlds.first
+            return true
+        } catch {
+            log?.note("The server information couldn't be loaded: \(Self.message(for: error))")
+            return false
+        }
+    }
+
+    private nonisolated static func availability(of worlds: [World], status: @escaping @Sendable (World) async throws -> WorldStatus?) async -> [String: Bool] {
+        await withTaskGroup(of: (String, Bool).self) { group in
+            for world in worlds { group.addTask { (world.id, (try? await status(world)) != nil) } }
+            var found: [String: Bool] = [:]
+            for await (id, isAvailable) in group { found[id] = isAvailable }
+            return found
+        }
+    }
+
+    /// Shows what's running until it ends. Returns false if that can't be told.
+    private func waitUntilIdle(_ services: LauncherServices) async -> Bool {
+        do {
+            while true {
+                let running = try services.gameProcess()
+                if running == .none { return true }
+                phase = running == .game ? .playing : .busy(running)
+                // A failure here only means waiting longer.
+                if running == .patcher { try? await services.stopSilentPatcher() }
+                try await services.pause(.seconds(2))
+            }
+        } catch {
+            phase = .error(Self.message(for: error))
+            return false
+        }
+    }
+
+    // MARK: Updating
+
+    func checkForUpdates() async {
+        guard phase.isSettled, let services else { return }
+        if case .updateFailed = phase { return await patchAgain(isRepair: false) }
+        guard center != nil, hasRecovered else { return await open() }
+        await check(services)
+        await playIfWaiting()
+    }
+
+    func acceptUpdate() async {
+        guard phase == .updateAvailable, let services else { return }
+        await update(services)
+        await playIfWaiting()
+    }
+
+    /// Runs the patcher because the person thinks the game is broken.
+    func repair() async {
+        log?.note("Repair asked for")
+        await patchAgain(isRepair: true)
+    }
+
+    private func patchAgain(isRepair: Bool) async {
+        guard phase.isSettled, let services else { return }
+        guard hasRecovered else { return await open() }
+        let before = phase
+        phase = .checking
+        if center == nil, await !loadServerInformation(services) {
+            if case .updateFailed = before { phase = before } else { phase = .offline }
+            return
+        }
+        guard !isPatchingOff else {
+            if case .updateFailed = before { phase = .updateFailed(Self.patchingIsOff) } else { phase = .error(Self.patchingIsOff) }
+            return
+        }
+        await update(services, isRepair: isRepair)
+        await playIfWaiting()
+    }
+
+    func restoreBackup() async {
+        guard phase.isSettled, hasRecovered, hasBackup, let services else { return }
+        phase = .restoring
+        lastCheck = nil
+        do {
+            if case .blocked(let running) = try await services.restore() {
+                phase = .updateFailed("\(Self.name(of: running)) is running. Close it, then try again.")
+            } else {
+                // The old version still needs the update, but the person decides when to try it again.
+                phase = .updateAvailable
+            }
+        } catch {
+            phase = .updateFailed("The backup couldn't be restored. \(Self.message(for: error))")
+        }
+        refreshBackup(services)
+    }
+
+    private func check(_ services: LauncherServices) async {
+        phase = .checking
+        lastCheck = nil
+        guard let center else { phase = .offline; return }
+        guard !isQuitting else { phase = .error(Self.stopped); return }
+        guard !isPatchingOff else { becomeReady(); return }
+        if settings.askBeforeUpdating {
+            do {
+                if try await services.preview(center.patchServer) { phase = .updateAvailable; return }
+            } catch is URLError {
+                phase = .patchServerSilent
+                return
+            } catch {
+                phase = .error(Self.message(for: error))
+                return
+            }
+        }
+        await update(services)
+    }
+
+    private func update(_ services: LauncherServices, isRepair: Bool = false) async {
+        guard let center else { phase = .offline; return }
+        phase = .checking
+        lastCheck = nil
+        guard !isQuitting else { phase = .error(Self.stopped); return }
+        do {
+            let result = try await follow({ try await services.update(center.patchServer, isRepair, $0) }) { (progress: PatchProgress) in
+                if progress.filesTotal > 0 || progress.dataPatches > 0 || progress.isStuck { self.phase = .updating(progress) }
+            }
+            refreshBackup(services)
+            let wasStopped = stoppedUpdate
+            stoppedUpdate = false
+            switch result {
+            case .upToDate, .updated:
+                lastCheck = services.now()
+                becomeReady()
+            case .offline: phase = .patchServerSilent
+            case .failed where wasStopped: await update(services, isRepair: isRepair)
+            case .failed(let reason): phase = .updateFailed(reason)
+            case .blocked:
+                if await waitUntilIdle(services) { await update(services, isRepair: isRepair) }
+            }
+        } catch {
+            refreshBackup(services)
+            phase = .updateFailed(Self.message(for: error))
+        }
+    }
+
+    /// The update that this stops then fails, and is tried again.
+    func stopStuckUpdate() {
+        guard case .updating(let progress) = phase, progress.isStuck, let services else { return }
+        if (try? services.stopStuckPatcher()) == true { stoppedUpdate = true }
+    }
+
+    private func refreshBackup(_ services: LauncherServices) {
+        guard let state = try? services.backupState() else { return }
+        hasBackup = state.kept != nil || state.pending != nil
+    }
+
+    private func becomeReady() {
+        guard let services, (try? services.backupState())?.activity == .idle else { phase = .updateFailed(Self.interrupted); return }
+        if early == .signingIn {
+            // Whoever is signing in goes on from here.
+            phase = .signingIn
+        } else if let problem = earlyProblem {
+            earlyProblem = nil
+            phase = problem.needsPassword ? .needsSignIn(message: problem.message) : .error(problem.message)
+        } else {
+            phase = isAccountKnown ? .ready : .needsSignIn(message: nil)
+        }
+        if warming == nil, settings.preCache {
+            warming = Task { await services.warmGameLogic() }
+        }
+        if refreshingScreens == nil, let config {
+            refreshingScreens = Task { await services.refreshLoadingScreens(config) }
+        }
+    }
+
+    // MARK: Signing in
+
+    func signIn(username: String, password: String, remember: Bool) async {
+        guard let prompt = signInPrompt, !isQuitting, let services, let center else { return }
+        signInName = username
+        remembersPassword = remember
+        earlyProblem = nil
+        if prompt.isChecking { early = .signingIn } else { phase = .signingIn }
+        do {
+            signedIn = (username, try await login(services, center, username, password), services.now())
+        } catch {
+            let message = Self.message(for: error)
+            if prompt.isChecking { endEarly(problem: (message, true)) } else { phase = .needsSignIn(message: message) }
+            return
+        }
+        if remember, settings.useTouchID {
+            // Failing to save only means typing the password again next time.
+            try? credentials.save(Credentials(username: username, password: password))
+            savedUsername = credentials.savedUsername()
+        }
+        // Signing in is the go-ahead, unless there's still a world to choose.
+        let last = settings.playsAfterSignIn ? settings.lastWorld ?? services.lastPlayedWorld() : nil
+        let plays = last.map { matchWorld($0, in: worlds) == selectedWorld } ?? false
+        if prompt.isChecking {
+            await finishEarly(plays: plays)
+        } else {
+            phase = .ready
+            if plays { await start() }
+        }
+    }
+
+    // MARK: Signing in during a check
+
+    /// Does the signing in now. The game starts when the check is done.
+    private func playEarly() async {
+        guard offersPlay, !isQuitting, let services, let center else { return }
+        earlyProblem = nil
+        early = .signingIn
+        switch await authenticate(services, center) {
+        case .signedIn: await finishEarly(plays: true)
+        case .cancelled: endEarly(problem: nil)
+        case .needsPassword(let message): endEarly(problem: (message ?? "Sign in to play.", true))
+        case .failed(let message): endEarly(problem: (message, false))
+        }
+    }
+
+    private func finishEarly(plays: Bool) async {
+        let isStillWanted = switch phase {
+        case .checking, .updating, .signingIn: plays
+        default: false
+        }
+        endEarly(problem: nil)
+        early = isStillWanted ? .waiting : .idle
+        await playIfWaiting()
+    }
+
+    private func endEarly(problem: (message: String, needsPassword: Bool)?) {
+        early = .idle
+        earlyProblem = problem
+        // The check finished first, and left the rest to this.
+        if phase == .signingIn { becomeReady() }
+    }
+
+    private func playIfWaiting() async {
+        guard early == .waiting, phase == .ready, !isQuitting else { return }
+        early = .idle
+        await start()
+    }
+
+    func cancelEarlyPlay() { if early == .waiting { early = .idle } }
+
+    private func login(_ services: LauncherServices, _ center: Datacenter, _ username: String, _ password: String) async throws -> Session {
+        log?.hide([username, password])
+        do {
+            let session = try await services.login(center.authServer, username, password)
+            log?.hide([session.ticket] + session.subscriptions.flatMap { [$0.id, $0.title] })
+            log?.note("Signed in")
+            return session
+        } catch {
+            // The server's own words might name the account.
+            let kind = switch error {
+            case LoginError.rejected: "not accepted"
+            case LoginError.noSubscription: "no subscription"
+            case LoginError.unreachable: "server not reached"
+            case LoginError.badReply: "unreadable answer"
+            default: "\(type(of: error))"
+            }
+            log?.note("Signing in failed: \(kind)")
+            throw error
+        }
+    }
+
+    private enum Authentication { case signedIn, cancelled, needsPassword(String?), failed(String) }
+
+    /// Uses the saved password, unless someone signed in a moment ago.
+    private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
+        if let signedIn, services.now().timeIntervalSince(signedIn.date) > Self.checkLifetime { self.signedIn = nil }
+        guard signedIn == nil else { return .signedIn }
+        guard savedUsername != nil else { return .needsPassword(nil) }
+        do {
+            let saved = try await credentials.unlock(reason: "sign in to LOTRO")
+            signedIn = (saved.username, try await login(services, center, saved.username, saved.password), services.now())
+            return .signedIn
+        } catch CredentialError.cancelled {
+            return .cancelled
+        } catch CredentialError.unusable {
+            return .needsPassword("The saved password couldn't be read. Enter it again.")
+        } catch LoginError.rejected(let message) {
+            return .needsPassword(message)
+        } catch {
+            return .failed(Self.message(for: error))
+        }
+    }
+
+    func signOut() {
+        guard phase.isSettled else { return }
+        try? credentials.delete()
+        savedUsername = nil
+        signedIn = nil
+        signInName = ""
+        settings.subscriptionID = nil
+        if case .ready = phase { phase = .needsSignIn(message: nil) }
+    }
+
+    func setUseTouchID(_ isOn: Bool) {
+        settings.useTouchID = isOn
+        guard !isOn else { return }
+        try? credentials.delete()
+        savedUsername = nil
+        if phase == .ready, signedIn == nil { phase = .needsSignIn(message: nil) }
+    }
+
+    // MARK: Playing
+
+    func play() async {
+        log?.note("Play pressed")
+        await start()
+    }
+
+    private func start() async {
+        if phase == .checking { return await playEarly() }
+        guard phase == .ready, let services, let center else { return }
+        do {
+            // Someone else's game: wait for it, but don't start another when it ends.
+            guard try services.gameProcess() == .none else {
+                if await waitUntilIdle(services) { becomeReady() }
+                return
+            }
+        } catch {
+            phase = .error(Self.message(for: error))
+            return
+        }
+        phase = .signingIn
+        if lastCheck.map({ services.now().timeIntervalSince($0) > Self.checkLifetime }) ?? true {
+            early = .waiting
+            await check(services)
+            guard early == .waiting, phase == .ready else { early = .idle; return }
+            early = .idle
+            phase = .signingIn
+        }
+        switch await authenticate(services, center) {
+        case .signedIn: await launch(services)
+        case .cancelled: phase = .ready
+        case .needsPassword(let message): phase = .needsSignIn(message: message)
+        case .failed(let message): phase = .error(message)
+        }
+    }
+
+    func choose(_ subscription: Subscription) async {
+        guard case .chooseSubscription = phase, let services else { return }
+        settings.subscriptionID = subscription.id
+        await launch(services)
+    }
+
+    func cancelQueue() { cancelQueueing?() }
+
+    private func launch(_ services: LauncherServices) async {
+        guard let session = signedIn?.session, let center, let config, let world = selectedWorld else { return becomeReady() }
+        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == settings.subscriptionID }) else {
+            phase = .chooseSubscription(session.subscriptions)
+            return
+        }
+        phase = .starting
+        do {
+            guard try services.gameProcess() == .none else {
+                if await waitUntilIdle(services) { becomeReady() }
+                return
+            }
+            guard let status = try await services.status(world) else {
+                availability[world.id] = false
+                phase = .error("\(world.id) isn't available right now.")
+                return
+            }
+            let request = LaunchRequest(config: config, authServer: center.authServer, world: world, status: status, session: session,
+                                        subscription: subscription, client: settings.client, resetDisplay: settings.resetDisplayOnce)
+            do {
+                try await follow({ try await services.queue(request, $0) }) { (position: Int) in self.phase = .queued(position: position) }
+            } catch is CancellationError {
+                phase = .ready
+                return
+            }
+            phase = .starting
+            // SSG may not accept a ticket twice, so another try signs in again.
+            signedIn = nil
+            var isGameInFront = false
+            let focusing = Task {
+                while !Task.isCancelled {
+                    if services.bringGameForward() { isGameInFront = true; return }
+                    try await services.pause(.milliseconds(500))
+                }
+            }
+            defer { focusing.cancel() }
+            switch try await services.startGame(request) {
+            case .running: break
+            case .neverAppeared: phase = .error("The game didn't start. CrossOver may need attention."); return
+            case .exitedEarly: phase = .error("The game closed right after it started."); return
+            }
+            settings.lastWorld = world.id
+            settings.resetDisplayOnce = false
+            phase = .playing
+            guard settings.keepOpen else {
+                // Only an app that's still open can hand over the front. A game that never shows a window isn't waited for long.
+                for _ in 0..<60 where !isGameInFront {
+                    guard try services.gameProcess() == .game else { break }
+                    try await services.pause(.milliseconds(500))
+                }
+                quit()
+                return
+            }
+            while try services.gameProcess() == .game { try await services.pause(.seconds(2)) }
+            becomeReady()
+        } catch {
+            signedIn = nil
+            phase = .error(Self.message(for: error))
+        }
+    }
+
+    func openOfficialLauncher() async {
+        guard phase.isSettled, let services else { return }
+        log?.note("Official launcher asked for")
+        do {
+            try services.openOfficialLauncher()
+            phase = .busy(.officialLauncher)
+            // It takes a moment to appear.
+            for _ in 0..<30 where try services.gameProcess() == .none { try await services.pause(.seconds(1)) }
+        } catch {
+            phase = .error(Self.message(for: error))
+            return
+        }
+        guard await waitUntilIdle(services) else { return }
+        await open()
+    }
+
+    // MARK: Helpers
+
+    #if DEBUG
+    /// For screenshots of states that are hard to hold still.
+    func show(_ phase: Phase, early: Early = .idle, isSignedOut: Bool = false) {
+        self.phase = phase
+        self.early = early
+        savedUsername = isSignedOut ? nil : credentials.savedUsername()
+    }
+    #endif
+
+    /// Runs work that reports values, handling each in order before the result is returned.
+    private func follow<Value: Sendable, Output: Sendable>(
+        _ work: @escaping @Sendable (@escaping @Sendable (Value) -> Void) async throws -> Output, each: (Value) -> Void
+    ) async throws -> Output {
+        let (values, continuation) = AsyncStream.makeStream(of: Value.self)
+        let task = Task.detached {
+            defer { continuation.finish() }
+            return try await work { continuation.yield($0) }
+        }
+        cancelQueueing = { task.cancel() }
+        defer { cancelQueueing = nil }
+        for await value in values { each(value) }
+        return try await task.value
+    }
+
+    static func name(of process: GameProcess) -> String {
+        switch process {
+        case .none: "Nothing"
+        case .game: "The game"
+        case .officialLauncher: "The official launcher"
+        case .patcher: "LOTRO's patcher"
+        }
+    }
+
+    static func message(for error: any Error) -> String {
+        switch error {
+        case let error as ServerError: error.reason
+        // The second is SSG's wording for a wrong username or password.
+        case LoginError.rejected(let message): message.isEmpty || message.contains("Subscriber Formal Entity") ? "LOTRO didn't accept that username and password." : message
+        case LoginError.noSubscription: "This account has no LOTRO subscription."
+        case LoginError.unreachable: "The sign-in server couldn't be reached."
+        case LoginError.badReply: "The sign-in server gave an answer that couldn't be read. It may be down for maintenance."
+        case BackupError.system(let reason): reason
+        case BackupError.noBackup: "There's no usable backup."
+        case BackupError.busy: "The game, or another copy of this app, is using the game folder. Try again when it's done."
+        case BackupError.restoreUnfinished: "An earlier restore didn't finish. Quit and open the app again."
+        default: error.localizedDescription
+        }
+    }
+}

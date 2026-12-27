@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Made-up news in the shape of SSG's feed, including its escaped HTML and its repeated posts. -->
+<rss version="2.0">
+    <channel>
+        <title>Launcher Feed</title>
+        <link>https://www.lotro.com/en/launcher-feed</link>
+        <language>en</language>
+        <item>
+            <title>Mushroom Week: December 24th - 31st!</title>
+            <link>https://www.lotro.com/news/mushroom-week-en?locale=en_US</link>
+            <description>&lt;p&gt;&lt;strong&gt;A Week of Mushrooms! - Basket #4&lt;/strong&gt;&lt;br /&gt;20% more mushrooms in the Shire&lt;br /&gt;30% fewer angry farmers&lt;br /&gt;Now through December 31st!&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Also in the market:​&lt;/strong&gt;&lt;br /&gt;Fresh&amp;nbsp;bread &amp;amp; honey&lt;/p&gt;</description>
+            <pubDate>Thu, 24 Dec 2026 08:00:00 -0800</pubDate>
+        </item>
+        <item>
+            <title>The Bridge Is Closed</title>
+            <link>https://www.lotro.com/news/bridge-closed-en</link>
+            <description>&lt;p&gt;The bridge is closed for repairs. Please use the &lt;a href=&quot;https://www.lotro.com/news/ferry-en&quot; target=&quot;_blank&quot;&gt;ferry&lt;/a&gt;.&lt;/p&gt;</description>
+            <pubDate>Wed, 23 Dec 2026 09:30:00 -0800</pubDate>
+        </item>
+        <item>
+            <title>Fireworks Tonight</title>
+            <link>https://www.lotro.com/news/fireworks-en</link>
+            <description>&lt;p&gt;Bring a blanket.&lt;/p&gt;
+&lt;ul&gt;&lt;li&gt;Dragons at nine&lt;/li&gt;&lt;li&gt;Tea&amp;nbsp;at ten&lt;/li&gt;&lt;/ul&gt;</description>
+            <pubDate>Tue, 22 Dec 2026 10:00:00 -0800</pubDate>
+        </item>
+        <item>
+            <title>Fireworks Tonight</title>
+            <link>https://www.lotro.com/news/fireworks-en</link>
+            <description>&lt;p&gt;Bring a blanket.&lt;/p&gt;</description>
+            <pubDate>Tue, 22 Dec 2026 10:00:00 -0800</pubDate>
+        </item>
+        <item>
+            <title>Lost: One Pony</title>
+            <link>https://www.lotro.com/news/lost-pony-en</link>
+            <description>&lt;h2&gt;Have you seen this pony?&lt;/h2&gt;&lt;p&gt;Brown, polite, answers to ‘Bill’.&lt;/p&gt;</description>
+            <pubDate>Mon, 21 Dec 2026 12:00:00 -0800</pubDate>
+        </item>
+        <item>
+            <title>Riddle Contest Results</title>
+            <link>https://www.lotro.com/news/riddles-en</link>
+            <description>&lt;p&gt;The answer was “time”. Nobody guessed what was in the pocket.&lt;/p&gt;</description>
+            <pubDate>Sun, 20 Dec 2026 12:00:00 -0800</pubDate>
+        </item>
+    </channel>
+</rss>

@@ -1,0 +1,5 @@
+Connecting to patch.lotro.com:6015
+Checking files...files to patch: 0 bytes to download: 0
+Downloading files:
+File patching complete
+checking data...Failed to check data: E_NOINTERFACE(0x80004002)

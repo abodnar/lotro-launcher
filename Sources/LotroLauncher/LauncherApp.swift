@@ -1,0 +1,154 @@
+import AppKit
+import LotroKit
+import SwiftUI
+
+@main struct LauncherApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    var body: some Scene {
+        Window("LOTRO", id: "main") { MainView(model: delegate.model) }
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentSize)
+            .commands { LauncherCommands(model: delegate.model) }
+        Settings { SettingsView(model: delegate.model, settings: delegate.model.settings) }
+    }
+}
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model: LauncherModel = {
+        let settings = LauncherSettings()
+        return LauncherModel(services: LauncherServices.live, locate: { () throws(LocateError) in try locateGame(settings) },
+                             credentials: EnclaveCredentialStore.live, settings: settings, log: .live, quit: { NSApp.terminate(nil) })
+    }()
+    /// Runs while quitting waits for a check to finish.
+    private var quitTimer: Task<Void, Never>?
+    private static let longestQuietWait = Duration.seconds(20)
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Not tied to the window, so closing it can't cut anything short.
+        Task { await model.open() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// The patcher must never be cut short. A check takes seconds, so it finishes out of sight. An update, or a slow check, asks first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model.phase.usesGameFiles else { return .terminateNow }
+        if case .updating = model.phase {
+            // Quitting may have been asked for by closing the window.
+            showMainWindow()
+            return confirmQuitting() ? .terminateNow : .terminateCancel
+        }
+        model.isQuitting = true
+        sender.windows.filter(\.isVisible).forEach { $0.orderOut(nil) }
+        model.onPhaseChange = { [weak self] phase in
+            if case .updating = phase { self?.finishWaiting(asking: true) } else if !phase.usesGameFiles { self?.finishWaiting(asking: false) }
+        }
+        quitTimer = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.longestQuietWait)) != nil else { return }
+            self?.finishWaiting(asking: true)
+        }
+        return .terminateLater
+    }
+
+    private func finishWaiting(asking: Bool) {
+        guard let quitTimer else { return }
+        quitTimer.cancel()
+        self.quitTimer = nil
+        model.onPhaseChange = nil
+        if asking { showMainWindow() }
+        let quits = !asking || confirmQuitting()
+        model.isQuitting = quits
+        NSApp.reply(toApplicationShouldTerminate: quits)
+    }
+
+    private func showMainWindow() {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private func confirmQuitting() -> Bool {
+        !ask("LOTRO is still being updated.", "Quitting now can leave the game damaged. The backup made before this update is kept.",
+             confirm: "Keep Updating", cancel: "Quit Anyway")
+    }
+}
+
+struct LauncherCommands: Commands {
+    let model: LauncherModel
+
+    var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates") { Task { await model.checkForUpdates() } }.disabled(!model.phase.isSettled)
+        }
+        CommandGroup(replacing: .newItem) {}
+        CommandMenu("Game") {
+            Button("Restore Backup…") { restoreBackup(model) }.disabled(!model.hasBackup || !model.phase.isSettled)
+            Button("Open Official Launcher") { Task { await model.openOfficialLauncher() } }.disabled(!model.phase.isSettled)
+            Divider()
+            Button("Sign Out") { model.signOut() }.disabled(model.accountName == nil || !model.phase.isSettled)
+        }
+        CommandGroup(replacing: .help) {
+            link("LOTRO Community", model.links.community)
+            link("LOTRO Account", model.links.account)
+            link("LOTRO Support", model.links.support)
+            Divider()
+            Button("Save Diagnostic Report…") { saveReport(model) }
+        }
+    }
+
+    private func link(_ title: String, _ url: URL?) -> some View {
+        Button(title) { if let url { NSWorkspace.shared.open(url) } }.disabled(url == nil)
+    }
+}
+
+// MARK: Dialogs
+
+/// Returns whether the first, default button was chosen.
+@MainActor func ask(_ question: String, _ detail: String, confirm: String, cancel: String) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = question
+    alert.informativeText = detail
+    alert.addButton(withTitle: confirm)
+    let second = alert.addButton(withTitle: cancel)
+    if cancel == "Cancel" { second.keyEquivalent = "\u{1b}" }
+    return alert.runModal() == .alertFirstButtonReturn
+}
+
+@MainActor func restoreBackup(_ model: LauncherModel) {
+    guard ask("Restore the game from before its last update?",
+              "The current game files are replaced. You'll need to update again before you can play.", confirm: "Restore", cancel: "Cancel") else { return }
+    Task { await model.restoreBackup() }
+}
+
+@MainActor func saveReport(_ model: LauncherModel) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "LOTRO Launcher Report.zip"
+    panel.allowedContentTypes = [.zip]
+    panel.message = "The report has the launcher's and patcher's logs, but no password or account name. It isn't sent anywhere."
+    guard panel.runModal() == .OK, let file = panel.url else { return }
+    let install = try? locateGame(model.settings)
+    Task {
+        do {
+            try await Task.detached { try saveDiagnosticReport(to: file, install: install) }.value
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "The report couldn't be saved"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+}
+
+@MainActor func chooseLocation(for error: LocateError, _ model: LauncherModel) {
+    let panel = NSOpenPanel(), isApp = error == .crossOverMissing
+    panel.canChooseFiles = isApp
+    panel.canChooseDirectories = !isApp
+    if isApp { panel.allowedContentTypes = [.application] }
+    panel.message = isApp ? "Choose CrossOver." : "Choose the CrossOver bottle that has LOTRO in it."
+    panel.prompt = "Choose"
+    panel.directoryURL = isApp ? .applicationDirectory : .applicationSupportDirectory.appending(path: "CrossOver/Bottles")
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    if isApp { model.settings.crossOverPath = url.path } else { model.settings.bottlesPath = url.path }
+    Task { await model.open() }
+}

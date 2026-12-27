@@ -1,0 +1,77 @@
+# How LOTRO's launcher and patcher work
+
+What this project learned by watching the official software and testing on copies of the game. None of it is documented by SSG, and any of it can change.
+
+## Rules this app follows
+
+- Never test the patcher on a real install. `lotro-probe patch-clone` makes a throwaway copy.
+- Never stop the patcher once it starts checking files. Stopping it while it's still connecting is safe, because it hasn't touched the game yet.
+- Don't update, repair or restore while the game, the official launcher, the patcher or its self-patch helper is running.
+- Never log or print a password, login ticket, username or subscription name.
+- Send passwords and tickets only over HTTPS to `lotro.com` or its subdomains, and never follow a redirect with them.
+- Never retry a sign-in automatically. It could lock the account.
+
+## Running Windows programs through CrossOver
+
+```
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine
+    --bottle LOTRO --no-gui --no-update --wait --workdir <game folder> --cx-app C:\path\to\program.exe
+```
+
+- The program must be a `C:\` path. `--workdir` is a Mac path.
+- macOS holds this app answerable for what the game asks for. `scripts/build-app.sh` declares a reason for the microphone, the camera and the Documents folder. Without one, macOS aborts the request and the game hangs on a black screen. To check for that, run `sample` on `lotroclient64.exe` and look for `__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__`.
+- The game's window opens behind the app that started it. The launcher has to hand over the front (`GameFocus.swift`).
+
+## Server information
+
+- Everything on `gls.lotro.com` answers over HTTPS, even where SSG's own links say `http`.
+- `GetDatacenters` (SOAP) gives the worlds and the addresses of the login, patch and configuration services.
+- Each world's status address gives its login servers and queue addresses. An empty reply means that the world is unavailable. The queue addresses are private ones that SSG expects back as form values, not places to connect to.
+- The configuration XML gives the game's argument template, the news and banner links, the queue settings, and switches such as `DisablePatch`.
+
+## Patching
+
+```
+C:\windows\syswow64\rundll32.exe patchclient.dll,Patch
+    patch.lotro.com:6015 --language English --productcode LOTRO --highres
+```
+
+- **The exit code is always 0**, even on failure. Success needs the line `All patching complete.`, no `Failed` line, and no result code other than zero.
+- `--filesonly` ends at `File patching complete` instead.
+- **`--noapply` breaks the data check** (`E_NOINTERFACE`), so it works only with `--filesonly`. That preview still downloads the program files, into the game's `forward` folder, and can't see an update to game data alone.
+- SSG's configuration sets `GameClient.AlwaysPatchHighRes`, so `--highres` is always passed.
+- `Self patch required. Program will restart.` means that a helper replaces files after the patcher exits, and may start it again. Wait until neither is running before judging the result. It happens when a file is in use (`File in use. It will be self patched.`). The helper tries 5 times, then shows an error window.
+- **It can wait forever.** Normally `Checking files...` follows `Connecting to` within a second, and the whole check takes a few seconds. These all left it hanging in tests:
+  - A refused connection prints nothing after `Connecting to`.
+  - A lost connection during a check prints `OnNetworkDisconnected()`.
+  - A patch or download server that goes silent prints nothing.
+- **It changes the game only between `files to patch:` and `File patching complete`, and after `data patches:`.** Until then it can be stopped safely. After that, stop it only if the person asks. It recovered from being killed there in tests, and there's a backup.
+- Files come over plain HTTP from `akamai.lotro.com`. If that server fails, the patcher prints `Failed!` and ends by itself.
+- Deleted program files are restored. Whether damage inside the `.dat` files is repaired is unknown. The official launcher's repair seems to delete those files and download them again.
+
+Progress, as recorded from real updates in `Tests/LotroKitTests/Fixtures/patcher`:
+
+1. `files to patch: N` counts program files. Each has a `Downloading` line. The dots after `Decrypting` come in bunches, so they don't say which file is done.
+2. `data patches: N`, after `checking data...`, counts game data downloads.
+3. `Applying N forward iterations` comes next, followed by a dot for each step. This is quick.
+4. Then each download has a `Downloading` line. This is the long part.
+
+The patcher's own log messages, `Removing [...` and `Renaming [...`, can land in the middle of any line.
+
+**Testing failures:** the patcher obeys the `http_proxy` environment variable, even for port 6015. A local proxy can then break either server partway.
+
+**Testing a real update:** SSG's download server has the files that a new install starts from. `lotro-probe patch-old <folder>` puts older files into a clone of the game and updates it. A 187 MB update from October to December 2026 gave these results:
+
+- Every record that the update changed matches the installed game.
+- The `.dat` files themselves aren't identical, because records are stored in a different order. `client_cell_14.dat` also has about 1,100 records that differ between SSG's October file and an older install. The patcher accepts both.
+- After the patcher was killed during the steps or the downloads, the next run finished the update with the same result.
+
+The patcher leaves the game's loading screens alone. The official launcher fetches those listed at `URL.DownloadFilesList`. The servers send an `ETag` with each picture, so unchanged ones can be skipped.
+
+## Signing in and starting the game
+
+1. `LoginAccount` (SOAP) returns a ticket and the account's subscriptions.
+2. `TakeANumber` gives a place in the world's queue. Repeating it with the same ticket reports the same place, so waiting means asking again every 20 seconds until the number served reaches yours. Asking too often is refused. In `HResult`, only the top bit means failure.
+3. The configuration's `GameClient.WIN32.ArgTemplate` is filled in and passed to `x64\lotroclient64.exe` or `lotroclient.exe`. Adding `--safe` resets the display settings.
+
+The ticket is a command-line argument, so other programs running as the same user can see it briefly. That's SSG's design, and the official launcher does the same.

@@ -1,0 +1,14 @@
+Connecting to patch.lotro.com:6015
+Checking files...files to patch: 0 bytes to download: 0
+Patching files:
+File patching complete
+checking data...Removing [C:\users\crossover\Local Settings\Application Data\The Lord of the Rings Online/TTEPatchClient.1.old]
+Renaming [C:\users\crossover\Local Settings\Application Data\The Lord of the Rings Online/TTEPatchClient.log] to [C:\users\crossover\Local Settings\Application Data\The Lord of the Rings Online/TTEPatchClient.1.old]
+data patches: 0 bytes to download: 0
+unlock: 0 empty: 0
+result code: 0x00000000
+Patching data:
+
+Data patching complete.
+All patching complete.
+

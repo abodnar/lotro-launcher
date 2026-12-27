@@ -1,0 +1,136 @@
+import Foundation
+import Testing
+@testable import LotroKit
+
+/// Reports a scripted series of game processes; the last one repeats.
+final class FakeProcesses: ProcessRunner, @unchecked Sendable {
+    private let lock = NSLock()
+    private var script: [GameProcess]
+    private var starts: [[String]] = []
+    init(_ script: [GameProcess]) { self.script = script }
+    var started: [[String]] { lock.withLock { starts } }
+    func run(_ executable: URL, _ arguments: [String], directory: URL, log: URL) -> AsyncThrowingStream<Data, any Error> { .init { $0.finish() } }
+    func startDetached(_ executable: URL, _ arguments: [String], directory: URL) throws { lock.withLock { starts.append(arguments) } }
+    func stopPatcher(startedBefore: Date) throws -> Bool { false }
+    func gameProcess() throws -> GameProcess { lock.withLock { script.count > 1 ? script.removeFirst() : script[0] } }
+}
+
+@Suite struct GameRunnerTests {
+    let folder = "/B/LOTRO/drive_c/Program Files (x86)/StandingStoneGames/The Lord of the Rings Online"
+    let session = Session(ticket: "TICKET", subscriptions: [])
+    let subscription = Subscription(id: "SUB 1", title: "")
+
+    func runner(_ script: [GameProcess] = [.none]) -> (GameRunner, FakeProcesses) {
+        let processes = FakeProcesses(script)
+        let install = GameInstall(wine: URL(filePath: "/wine"), bottleName: "LOTRO", gameFolder: URL(filePath: folder))
+        return (GameRunner(install: install, processes: processes) { _ in }, processes)
+    }
+
+    func arguments(template: String? = nil, client: GameRunner.Client = .x64, reset: Bool = false) async throws -> [String] {
+        let data = try fixture("config.xml"), statusData = try fixture("status.xml")
+        var config = try await ServerClient(http: FakeHTTP { _ in (200, data) }).config(at: URL(string: "https://gls.lotro.com/c")!)
+        if let template { config = LauncherConfig(["GameClient.WIN32.ArgTemplate": template]) }
+        let world = World(id: "Peregrin [RP]", statusURL: URL(string: "https://gls.lotro.com/s")!, chatServer: "64.37.178.11:2900")
+        let status = try #require(try await ServerClient(http: FakeHTTP { _ in (200, statusData) }).status(of: world))
+        return try runner().0.arguments(config: config, authServer: URL(string: "https://gls.lotro.com/auth")!, world: world, status: status,
+                                        session: session, subscription: subscription, client: client, resetDisplay: reset)
+    }
+
+    @Test func buildsTheFullCommand() async throws {
+        #expect(try await arguments() == [
+            "--bottle", "LOTRO", "--no-gui", "--no-update", "--workdir", folder,
+            "--cx-app", #"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online\x64\lotroclient64.exe"#,
+            "-a", "SUB 1", "-h", "64.37.178.11:9004", "--glsticketdirect", "TICKET", "--chatserver", "64.37.178.11:2900",
+            "--rodat", "on", "--language", "English", "--gametype", "LOTRO",
+            "--authserverurl", "https://gls.lotro.com/gls.authserver/service.asmx", "--glsticketlifetime", "21600",
+        ])
+    }
+
+    @Test func the32BitClientUsesTheSameTemplate() async throws {
+        let arguments = try await arguments(client: .x86)
+        #expect(arguments[7] == #"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online\lotroclient.exe"#)
+        #expect(arguments.contains("TICKET"))
+    }
+
+    @Test func resettingTheDisplayAddsSafeMode() async throws {
+        #expect(try await arguments(reset: true).last == "--safe")
+        #expect(try await !arguments().contains("--safe"))
+    }
+
+    @Test func anUnknownPlaceholderIsRefused() async throws {
+        await #expect(throws: (any Error).self) { try await arguments(template: "-a {SUBSCRIPTION} --new {SOMETHING}") }
+    }
+
+    @Test func recognisesWindowsProcesses() {
+        #expect(detectGameProcess(["/bin/zsh", #"C:\Program Files (x86)\X\x64\LotroClient64.exe -a S --glsticketdirect T"#]) == .game)
+        #expect(detectGameProcess([#"C:\X\lotroclient.exe -a S"#]) == .game)
+        #expect(detectGameProcess([#"C:\X\LotroLauncher.exe"#]) == .officialLauncher)
+        #expect(detectGameProcess([#"C:\windows\syswow64\rundll32.exe PatchClient.dll,Patch patch.lotro.com:6015"#]) == .patcher)
+        #expect(detectGameProcess([#"C:\windows\syswow64\rundll32.exe SelfPatch.dll,Go"#]) == .patcher)
+        #expect(detectGameProcess(["/usr/bin/some lotro notes"]) == .none)
+    }
+
+    @Test func crossOversOwnLaunchScriptIsNotTheGame() {
+        #expect(detectGameProcess([#"/usr/bin/perl /Applications/CrossOver.app/bin/wine --cx-app C:\X\lotroclient64.exe -a S"#]) == .none)
+        #expect(detectGameProcess([#"/usr/bin/perl /Applications/CrossOver.app/bin/wine --cx-app C:\windows\syswow64\rundll32.exe patchclient.dll,Patch"#]) == .patcher)
+    }
+
+    @Test func crossOversWrapperIsNotTheGame() {
+        #expect(detectGameProcess([#"/Applications/CrossOver.app/lib/wine/x86_64-windows/winewrapper.exe --run -- C:\X\lotroclient64.exe -a S"#]) == .none)
+    }
+
+    @Test func theMostImportantProcessWins() {
+        #expect(detectGameProcess([#"C:\X\LotroLauncher.exe"#, #"C:\X\lotroclient64.exe"#]) == .game)
+        #expect(detectGameProcess([#"C:\X\lotroclient64.exe"#, "rundll32.exe patchclient.dll,Patch"]) == .patcher)
+    }
+
+    @Test func reportsAGameThatNeverAppears() async throws {
+        let (runner, processes) = runner([.none])
+        #expect(try await runner.start(["x"]) == .neverAppeared)
+        #expect(processes.started == [["x"]])
+    }
+
+    @Test func reportsAGameThatExitsEarly() async throws {
+        #expect(try await runner([.none, .none, .game, .game, .none]).0.start([]) == .exitedEarly)
+    }
+
+    @Test func reportsAGameThatKeepsRunning() async throws {
+        #expect(try await runner([.none, .none, .game]).0.start([]) == .running)
+    }
+
+    @Test func waitsForTheGameToEnd() async throws {
+        let (runner, processes) = runner([.game, .game, .none])
+        try await runner.waitUntilGameEnds()
+        #expect(try processes.gameProcess() == .none)
+    }
+}
+
+@Suite struct SystemProcessRunnerTests {
+    @Test func streamsOutputUntilTheProcessEnds() async throws {
+        let folder = try TemporaryFolder()
+        var output = Data()
+        let stream = SystemProcessRunner().run(URL(filePath: "/bin/sh"), ["-c", "printf one; sleep 0.4; printf two; pwd >&2"], directory: folder.url, log: folder.url.appending(path: "logs/run.log"))
+        for try await chunk in stream { output.append(chunk) }
+        let text = String(decoding: output, as: UTF8.self)
+        #expect(text.hasPrefix("onetwo"))
+        #expect(text.contains(folder.url.lastPathComponent))
+    }
+
+    @Test func cancellingLeavesTheProcessRunning() async throws {
+        let folder = try TemporaryFolder()
+        let marker = folder.url.appending(path: "finished")
+        let stream = SystemProcessRunner().run(URL(filePath: "/bin/sh"), ["-c", "echo started; sleep 1; touch finished"], directory: folder.url, log: folder.url.appending(path: "run.log"))
+        let task = Task { for try await _ in stream { break } }
+        try await task.value
+        task.cancel()
+        try await Task.sleep(for: .seconds(2))
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test func aMissingProgramThrows() async throws {
+        let folder = try TemporaryFolder()
+        await #expect(throws: (any Error).self) {
+            for try await _ in SystemProcessRunner().run(URL(filePath: "/no/such/program"), [], directory: folder.url, log: folder.url.appending(path: "run.log")) {}
+        }
+    }
+}
