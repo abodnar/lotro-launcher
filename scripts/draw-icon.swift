@@ -1,13 +1,8 @@
 // Sets LOTRO's ring on a Mac icon tile. Usage: swift draw-icon.swift <the game's icon.ico> <folder.iconset>
+// With --plain in place of the icon, it draws a simple play sign instead.
 import AppKit
 
-let source = URL(filePath: CommandLine.arguments[1]), folder = URL(filePath: CommandLine.arguments[2])
-guard let file = CGImageSourceCreateWithURL(source as CFURL, nil),
-      let original = (0..<CGImageSourceGetCount(file)).compactMap({ CGImageSourceCreateImageAtIndex(file, $0, nil) }).max(by: { $0.width < $1.width })
-else {
-    print("No picture could be read from \(source.path)")
-    exit(1)
-}
+let source = CommandLine.arguments[1], folder = URL(filePath: CommandLine.arguments[2])
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
@@ -33,7 +28,25 @@ func withoutHalo(_ image: CGImage) -> CGImage {
     return c.makeImage()!
 }
 
-let ring = withoutHalo(original)
+func readRing() -> CGImage {
+    guard let file = CGImageSourceCreateWithURL(URL(filePath: source) as CFURL, nil),
+          let original = (0..<CGImageSourceGetCount(file)).compactMap({ CGImageSourceCreateImageAtIndex(file, $0, nil) }).max(by: { $0.width < $1.width })
+    else {
+        print("No picture could be read from \(source)")
+        exit(1)
+    }
+    return withoutHalo(original)
+}
+
+func playSign() -> CGImage {
+    let c = canvas(660, 660)
+    c.addLines(between: [CGPoint(x: 220, y: 150), CGPoint(x: 220, y: 510), CGPoint(x: 520, y: 330)])
+    c.setFillColor(color(0xFFD27A))
+    c.fillPath()
+    return c.makeImage()!
+}
+
+let sign = source == "--plain" ? playSign() : readRing()
 
 func glow(_ c: CGContext, _ colors: [CGColor], radius: CGFloat) {
     let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil)!, center = CGPoint(x: 512, y: 512)
@@ -56,7 +69,7 @@ func draw(_ c: CGContext, scale: CGFloat) {
     glow(c, [color(0xFFB020, 0.42), color(0xFFB020, 0)], radius: 400)
     c.interpolationQuality = .high
     c.setShadow(offset: CGSize(width: 0, height: -14 * scale), blur: 30 * scale, color: color(0, 0.6))
-    c.draw(ring, in: CGRect(x: 182, y: 182, width: 660, height: 660))
+    c.draw(sign, in: CGRect(x: 182, y: 182, width: 660, height: 660))
 }
 
 for size in [16, 32, 128, 256, 512] {

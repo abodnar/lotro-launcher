@@ -24,7 +24,7 @@ swift test
 scripts/build-app.sh --install
 ```
 
-This puts `LOTRO Launcher.app` in `~/Applications`. Its icon is made from the ring in your installed game; set `LOTRO_ICON` to the game's `icon.ico` if it's somewhere unusual.
+This puts `LOTRO Launcher.app` in `~/Applications`. Its icon is made from the ring in your installed game, or is a plain one if the game isn't found. If the game is somewhere unusual, set `LOTRO_ICON` to its `icon.ico`.
 
 macOS asks for access to your Documents folder. LOTRO keeps its settings, plugins and screenshots there, so allow it. The game may also ask for the microphone, for voice chat. It works without it.
 

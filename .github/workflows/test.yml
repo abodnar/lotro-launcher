@@ -20,4 +20,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: swift --version
       - run: swift test
-      - run: swift build -c release
+      # Neither CrossOver nor the game is here, so this checks only that the app is put together properly and opens.
+      - run: scripts/build-app.sh
+      - name: Open the app
+        run: |
+          "build/LOTRO Launcher.app/Contents/MacOS/LOTRO Launcher" &
+          app=$!
+          sleep 10
+          kill -0 $app
+          kill $app
+          # It got as far as looking for CrossOver.
+          grep "Not found: crossOverMissing" ~/Library/"Application Support/LOTRO Launcher/Logs/activity.log"

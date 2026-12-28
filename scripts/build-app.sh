@@ -11,12 +11,18 @@ cp "$(swift build -c release --show-bin-path)/LotroLauncher" "$app/Contents/MacO
 
 # The ring is SSG's artwork, so it comes from the installed game and isn't kept in this project.
 ring="${LOTRO_ICON:-$HOME/Library/Application Support/CrossOver/Bottles/LOTRO/drive_c/Program Files (x86)/StandingStoneGames/The Lord of the Rings Online/icon.ico}"
-if [ ! -f build/AppIcon.icns ] || [ scripts/draw-icon.swift -nt build/AppIcon.icns ]; then
-  if [ ! -f "$ring" ]; then echo "Set LOTRO_ICON to the game's icon.ico; it isn't at $ring" >&2; exit 1; fi
-  swift scripts/draw-icon.swift "$ring" build/AppIcon.iconset
-  iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
+icon=AppIcon
+if [ ! -f "$ring" ] && [ ! -f build/AppIcon.icns ]; then
+  if [ -n "${LOTRO_ICON:-}" ]; then echo "There's no icon at $ring" >&2; exit 1; fi
+  echo "The game's icon wasn't found, so the app gets a plain one. To use the game's, set LOTRO_ICON to its icon.ico."
+  # A name of its own, so it's never taken for the real one later.
+  icon=PlainIcon ring=--plain
 fi
-cp build/AppIcon.icns "$app/Contents/Resources/"
+if [ ! -f "build/$icon.icns" ] || [ scripts/draw-icon.swift -nt "build/$icon.icns" ]; then
+  swift scripts/draw-icon.swift "$ring" "build/$icon.iconset"
+  iconutil -c icns "build/$icon.iconset" -o "build/$icon.icns"
+fi
+cp "build/$icon.icns" "$app/Contents/Resources/AppIcon.icns"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
