@@ -60,7 +60,9 @@ struct Announcement: Equatable {
     }
 
     /// Posted for the whole app, because it may have no main window while it's behind others.
-    @MainActor func post() {
+    @MainActor func post() async {
+        // The cursor may move at the same time, and VoiceOver would name the field instead of the problem.
+        if interrupts { try? await Task.sleep(for: .milliseconds(500)) }
         let priority = interrupts ? NSAccessibilityPriorityLevel.high : .medium
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text.shown, .priority: priority.rawValue])
     }

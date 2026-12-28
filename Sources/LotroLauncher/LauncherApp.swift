@@ -26,7 +26,7 @@ import SwiftUI
     private static let longestQuietWait = Duration.seconds(20)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        speaker = StatusSpeaker(model: model) { $0.post() }
+        speaker = StatusSpeaker(model: model) { announcement in Task { await announcement.post() } }
         // Not tied to the window, so closing it can't cut anything short.
         Task { await model.open() }
         Task { await model.watchWorlds() }
