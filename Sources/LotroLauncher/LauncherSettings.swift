@@ -17,6 +17,8 @@ import Observation
     /// The language that the game was last played in from here.
     var playedLanguage: GameLanguage { didSet { store.set(playedLanguage.rawValue, forKey: "playedLanguage") } }
     var lastWorld: String? { didSet { store.set(lastWorld, forKey: "lastWorld") } }
+    /// Fills in the sign-in form, so that only the password is needed after signing out.
+    var lastUsername: String? { didSet { store.set(lastUsername, forKey: "lastUsername") } }
     var subscriptionID: String? { didSet { store.set(subscriptionID, forKey: "subscriptionID") } }
     var crossOverPath: String? { didSet { store.set(crossOverPath, forKey: "crossOverPath") } }
     var bottlesPath: String? { didSet { store.set(bottlesPath, forKey: "bottlesPath") } }
@@ -37,6 +39,7 @@ import Observation
         gameLanguage = store.string(forKey: "gameLanguage").flatMap(GameLanguage.init(rawValue:)) ?? .english
         playedLanguage = store.string(forKey: "playedLanguage").flatMap(GameLanguage.init(rawValue:)) ?? .english
         lastWorld = store.string(forKey: "lastWorld")
+        lastUsername = store.string(forKey: "lastUsername")
         subscriptionID = store.string(forKey: "subscriptionID")
         crossOverPath = store.string(forKey: "crossOverPath")
         bottlesPath = store.string(forKey: "bottlesPath")

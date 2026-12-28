@@ -204,7 +204,6 @@ private struct SignInView: View {
             }
         }
         .onAppear {
-            if model.signInName.isEmpty { model.signInName = model.savedUsername ?? "" }
             focus = model.signInName.isEmpty ? .username : .password
         }
     }

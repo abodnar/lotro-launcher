@@ -64,7 +64,7 @@ LOTRO's own patcher does the updating, out of sight. The launcher copies the gam
 
 ## Password
 
-The password is saved only if you sign in with Touch ID turned on. It's encrypted, and using it takes your fingerprint or Mac password each time. It is sent only to `lotro.com` over HTTPS. Turning off Touch ID in Settings, or choosing **Sign Out** from your account name at the top right, deletes it.
+The password is saved only if you sign in with Touch ID turned on. It's encrypted, and using it takes your fingerprint or Mac password each time. It is sent only to `lotro.com` over HTTPS. Turning off Touch ID in Settings, or choosing **Sign Out** from your account name at the top right, deletes it. Your username stays filled in, unless you turn off **Remember with Touch ID** when you sign in.
 
 ## Not proven yet
 

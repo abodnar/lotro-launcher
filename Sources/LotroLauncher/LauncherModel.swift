@@ -243,7 +243,9 @@ struct LauncherLinks: Equatable {
         }
         self.services = services
         savedUsername = credentials.savedUsername()
-        log?.hide([savedUsername].compactMap(\.self))
+        if let savedUsername { settings.lastUsername = savedUsername }
+        if signInName.isEmpty { signInName = settings.lastUsername ?? "" }
+        log?.hide([signInName])
         matchInstalledLanguage(services)
         let isOnline = await loadServerInformation(services)
         // Nothing may touch the game folder while something else might be using it.
@@ -727,6 +729,7 @@ struct LauncherLinks: Equatable {
             if prompt.isChecking { endEarly(problem: (message, true)) } else { phase = .needsSignIn(message: message) }
             return
         }
+        settings.lastUsername = remember ? username : nil
         if remember, settings.useTouchID {
             // Failing to save only means typing the password again next time.
             try? credentials.save(Credentials(username: username, password: password))
@@ -831,7 +834,7 @@ struct LauncherLinks: Equatable {
         try? credentials.delete()
         savedUsername = nil
         signedIn = nil
-        signInName = ""
+        signInName = settings.lastUsername ?? ""
         settings.subscriptionID = nil
         if case .ready = phase { phase = .needsSignIn(message: nil) }
     }

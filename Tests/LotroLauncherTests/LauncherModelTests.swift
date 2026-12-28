@@ -776,6 +776,34 @@ struct FakeCredentials: CredentialStore {
         #expect(outside.saved == nil && model.savedUsername == nil && settings.subscriptionID == nil)
     }
 
+    @Test func theUsernameIsStillThereAfterSigningOut() async {
+        let model = await opened()
+        #expect(model.signInName == "me")
+        model.signOut()
+        #expect(model.signInName == "me")
+        // And the next time the app is opened.
+        #expect(await opened().signInName == "me")
+    }
+
+    @Test(arguments: [true, false]) func aUsernameIsRememberedOnlyIfAsked(remember: Bool) async {
+        outside.saved = nil
+        settings.useTouchID = false
+        settings.lastUsername = "me"
+        let model = await opened()
+        await model.signIn(username: "new", password: "secret", remember: remember)
+        model.signOut()
+        #expect(model.signInName == (remember ? "new" : ""))
+        #expect(await opened().signInName == (remember ? "new" : ""))
+    }
+
+    @Test func aWrongUsernameIsNotRemembered() async {
+        let model = await opened()
+        model.signOut()
+        outside.loginError = .rejected(message: "")
+        await model.signIn(username: "wrong", password: "secret", remember: true)
+        #expect(settings.lastUsername == "me")
+    }
+
     @Test func turningOffTouchIDDeletesThePassword() async {
         let model = await opened()
         model.setUseTouchID(false)
