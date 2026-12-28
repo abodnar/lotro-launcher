@@ -16,7 +16,7 @@ import Testing
     func text(_ lines: String...) -> Data { Data(lines.joined(separator: "\r\n").appending("\r\n").utf8) }
 
     func failure(_ outcome: PatchOutcome) -> String? {
-        if case .failed(let reason) = outcome { reason } else { nil }
+        if case .failed(let reason) = outcome { reason.shown } else { nil }
     }
 
     @Test func nothingToDo() throws {

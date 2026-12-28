@@ -27,6 +27,20 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 
 `BANNER` is optional. With it, the folder also gets `readme-light.png` and `readme-dark.png`, the pictures in the README. They're made smaller with `cwebp -q 92 -sharp_yuv`.
 
+## Translating the launcher
+
+The English text is in the code. The other languages are in `Resources`, with the English as the key, and `build-app.sh` copies them into the app. They're plain `.strings` files because the command line tools can't compile a string catalog.
+
+- Text that isn't a plain SwiftUI label is a `Message`. It holds the Mac's language to show, and English for the activity log. Write `message.shown` where a person sees it. Anywhere else, a `Message` turns into English.
+- `swift test` compares the code with the tables, so new text needs a line in each. To check that the finished app finds it, run `scripts/build-app.sh`, then `scripts/test-in-app.sh de`.
+- To add a language, add its folder to `Resources`, and its code to `TranslationTests` and the workflow.
+
+To draw the window in German:
+
+```
+SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
+```
+
 ## How updating behaves
 
 - If the patch server doesn't answer, or goes away during a check, the app stops the patcher and tries once more. It waits 30 seconds, or 2 minutes for a check that's still connected.

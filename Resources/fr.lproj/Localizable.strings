@@ -1,0 +1,188 @@
+/* The languages, in the middle of a sentence. Every sentence with one works with all three. */
+"English" = "anglais";
+"German" = "allemand";
+"French" = "français";
+
+/* The window */
+"Cancel" = "Annuler";
+"Try Again" = "Réessayer";
+"Choose Location…" = "Choisir l’emplacement…";
+"Checking for updates…" = "Recherche de mises à jour…";
+"Checking for updates. LOTRO starts when that's done." = "Recherche de mises à jour. LOTRO démarrera ensuite.";
+"Signing in…" = "Connexion…";
+"An update is ready" = "Une mise à jour est prête";
+"Install it to play." = "Installez-la pour jouer.";
+"Update" = "Mettre à jour";
+"The update seems stuck" = "La mise à jour semble bloquée";
+"Nothing has happened for 2 minutes. You can keep waiting, or stop it and try again. Your backup is kept." = "Il ne se passe rien depuis 2 minutes. Vous pouvez attendre encore, ou arrêter la mise à jour et réessayer. Votre sauvegarde est conservée.";
+"Stop and Try Again" = "Arrêter et réessayer";
+"The update didn't finish" = "La mise à jour n’a pas abouti";
+"Restore Backup…" = "Restaurer la sauvegarde…";
+"Restoring the backup…" = "Restauration de la sauvegarde…";
+"Waiting for %@" = "File d’attente : %@";
+"Waiting for the world" = "File d’attente du monde";
+"Place in line: %@" = "Place dans la file : %@";
+"Starting LOTRO…" = "Lancement de LOTRO…";
+"LOTRO is running" = "LOTRO est en cours d’exécution";
+"Have fun." = "Amusez-vous bien.";
+"%@ is running. Waiting for it to finish…" = "%@ est en cours d’exécution. En attente de sa fermeture…";
+"Its servers aren't working right now. They may be down for maintenance." = "Ses serveurs ne fonctionnent pas pour le moment. Ils sont peut-être en maintenance.";
+"LOTRO's servers can't be reached" = "Les serveurs de LOTRO sont injoignables";
+"Check your internet connection. They may also be down for maintenance." = "Vérifiez votre connexion Internet. Les serveurs sont peut-être aussi en maintenance.";
+"LOTRO's patch server isn't answering" = "Le serveur de mise à jour de LOTRO ne répond pas";
+"The game wasn't changed. Try again in a few minutes." = "Le jeu n’a pas été modifié. Réessayez dans quelques minutes.";
+"Something went wrong" = "Une erreur s’est produite";
+"CrossOver wasn't found" = "CrossOver est introuvable";
+"LOTRO is a Windows game and needs CrossOver to run." = "LOTRO est un jeu Windows et a besoin de CrossOver pour fonctionner.";
+"The LOTRO bottle wasn't found" = "La bouteille LOTRO est introuvable";
+"Choose the CrossOver bottle that has the game in it." = "Choisissez la bouteille CrossOver qui contient le jeu.";
+"LOTRO isn't in this bottle" = "LOTRO n’est pas dans cette bouteille";
+"Install the game there with CrossOver, or choose another bottle." = "Installez-y le jeu avec CrossOver, ou choisissez une autre bouteille.";
+"World" = "Monde";
+"%@ (unavailable)" = "%@ (indisponible)";
+"Play" = "Jouer";
+"Online." = "En ligne.";
+"This world couldn't be checked." = "Ce monde n’a pas pu être vérifié.";
+"Game is up to date." = "Le jeu est à jour.";
+"%@ is down" = "%@ est hors ligne";
+"You'll be told when it's back." = "Une notification vous préviendra de son retour.";
+"Notifications are off in System Settings." = "Les notifications sont désactivées dans Réglages Système.";
+"Username" = "Nom d’utilisateur";
+"Password" = "Mot de passe";
+"Sign In" = "Se connecter";
+"Sign Out" = "Se déconnecter";
+"Remember with Touch ID" = "Mémoriser avec Touch ID";
+"Sign in to play." = "Connectez-vous pour jouer.";
+"Play with" = "Jouer avec";
+"Continue" = "Continuer";
+"Updating LOTRO" = "Mise à jour de LOTRO";
+"File %@ of %@" = "Fichier %@ sur %@";
+"Preparing game data, step %@ of %@" = "Préparation des données du jeu, étape %@ sur %@";
+"Downloading game data, step %@ of %@" = "Téléchargement des données du jeu, étape %@ sur %@";
+"Updating game data" = "Mise à jour des données du jeu";
+"Finishing" = "Finalisation";
+"%@, %@ to download" = "%@, %@ à télécharger";
+"News" = "Actualités";
+"No news to show" = "Aucune actualité";
+"Account: %@" = "Compte : %@";
+"LOTRO promotion" = "Promotion LOTRO";
+"Opens in your browser" = "S’ouvre dans votre navigateur";
+
+/* After “LOTRO Launcher wants to”, in the question for the fingerprint. German: Die App „LOTRO Launcher“ möchte … French: « LOTRO Launcher » souhaite… */
+"sign in to LOTRO" = "vous connecter à LOTRO";
+
+/* Notifications */
+"%@ is back" = "%@ est de nouveau en ligne";
+"The world is up again." = "Le monde est de nouveau disponible.";
+
+/* Changing the game's language */
+"%@ wasn't added" = "Les fichiers en %@ n’ont pas été ajoutés";
+"%@ The game is still in %@." = "%@ Le jeu est toujours en %@.";
+"Not Now" = "Plus tard";
+"Downloading %@" = "Téléchargement des fichiers en %@";
+"%@ of %@. If you cancel, you can go on later." = "%@ sur %@. Si vous annulez, vous pourrez reprendre plus tard.";
+"Checking the files" = "Vérification des fichiers";
+"The language couldn't be changed" = "La langue n’a pas pu être changée";
+"Download %@ (%@)?" = "Télécharger les fichiers en %@ (%@) ?";
+"The game stays in %@ until %@ is ready. %@ is then removed, unless you keep it. It can take up to a week to get that space back, because the launcher keeps a backup of the game." = "Le jeu reste en %@ jusqu’à ce que les fichiers en %@ soient prêts. Ceux en %@ sont ensuite supprimés, sauf si vous les conservez. Il peut falloir jusqu’à une semaine pour récupérer cet espace, car le lanceur garde une sauvegarde du jeu.";
+"Download" = "Télécharger";
+"Keep %@ too" = "Conserver aussi les fichiers en %@";
+"LOTRO's patcher didn't change the game to %@." = "L’outil de mise à jour de LOTRO n’a pas mis le jeu en %@.";
+"SSG's list of files for %@ couldn't be read." = "La liste des fichiers en %@ de SSG n’a pas pu être lue.";
+"SSG changed where the game's files are. Use the official launcher to change the language for now." = "SSG a changé l’emplacement des fichiers du jeu. Pour l’instant, changez la langue avec le lanceur officiel.";
+"There isn't enough free space. %@ needs %@ while it's being added." = "L’espace libre est insuffisant. L’ajout des fichiers en %@ nécessite %@.";
+"A link in the game folder leads somewhere else, so nothing was added there." = "Un lien dans le dossier du jeu mène ailleurs. Rien n’y a donc été ajouté.";
+"A file from SSG's server wasn't the one that its list describes, so it wasn't used." = "Un fichier du serveur de SSG ne correspondait pas à celui décrit dans la liste. Il n’a donc pas été utilisé.";
+"%@ isn't complete, so %@ stays." = "Les fichiers en %@ sont incomplets. Ceux en %@ sont donc conservés.";
+
+/* Settings */
+"Sign in with Touch ID" = "Se connecter avec Touch ID";
+"Turning this off deletes the saved password." = "Si vous désactivez cette option, le mot de passe enregistré est supprimé.";
+"Log in to the last world after signing in" = "Entrer dans le dernier monde après la connexion";
+"Tell me when my world is back" = "Me prévenir quand mon monde est de nouveau en ligne";
+"Ask before installing updates" = "Demander avant d’installer les mises à jour";
+"Keep launcher open while playing" = "Garder le lanceur ouvert pendant le jeu";
+"Game language" = "Langue du jeu";
+"The news follows it. The launcher's own language is set in System Settings." = "Elle s’applique aussi aux actualités. La langue du lanceur se choisit dans Réglages Système.";
+"Game client" = "Client du jeu";
+"64-bit" = "64 bits";
+"32-bit" = "32 bits";
+"Load game logic ahead of time" = "Charger la logique du jeu à l’avance";
+"Reset display settings on next launch" = "Réinitialiser les réglages d’affichage au prochain lancement";
+"Repair game files" = "Réparer les fichiers du jeu";
+"Repair…" = "Réparer…";
+"Check and repair the game files?" = "Vérifier et réparer les fichiers du jeu ?";
+"LOTRO's patcher replaces program files that are missing or wrong." = "L’outil de mise à jour de LOTRO remplace les fichiers de programme manquants ou incorrects.";
+"Repair" = "Réparer";
+
+/* Menus and dialogs */
+"Check for Updates" = "Rechercher les mises à jour";
+"Game" = "Jeu";
+"Open Official Launcher" = "Ouvrir le lanceur officiel";
+"LOTRO Community" = "Communauté LOTRO";
+"LOTRO Account" = "Compte LOTRO";
+"LOTRO Support" = "Assistance LOTRO";
+"Save Diagnostic Report…" = "Enregistrer un rapport de diagnostic…";
+"LOTRO is still being updated." = "La mise à jour de LOTRO est encore en cours.";
+"Quitting now can leave the game damaged. The backup made before this update is kept." = "Si vous quittez maintenant, le jeu peut être endommagé. La sauvegarde faite avant cette mise à jour est conservée.";
+"Keep Updating" = "Continuer la mise à jour";
+"Quit Anyway" = "Quitter quand même";
+"Restore the game from before its last update?" = "Restaurer le jeu tel qu’il était avant sa dernière mise à jour ?";
+"The current game files are replaced. You'll need to update again before you can play." = "Les fichiers actuels du jeu sont remplacés. Vous devrez refaire la mise à jour avant de pouvoir jouer.";
+"Restore" = "Restaurer";
+"LOTRO Launcher Report.zip" = "Rapport LOTRO Launcher.zip";
+"The report has the launcher's and patcher's logs, but no password or account name. It isn't sent anywhere." = "Le rapport contient les journaux du lanceur et de l’outil de mise à jour, mais ni mot de passe ni nom de compte. Il n’est envoyé nulle part.";
+"The report couldn't be saved" = "Le rapport n’a pas pu être enregistré";
+"Choose CrossOver." = "Choisissez CrossOver.";
+"Choose the CrossOver bottle that has LOTRO in it." = "Choisissez la bouteille CrossOver qui contient LOTRO.";
+"Choose" = "Choisir";
+
+/* Which program is running. These begin a sentence, and “it” in the ones that follow has to fit all of them. */
+"Nothing" = "Rien";
+"The game" = "Le jeu";
+"The official launcher" = "Le lanceur officiel";
+"LOTRO's patcher" = "L’outil de mise à jour de LOTRO";
+"%@ is running. Close it, then try again." = "%@ est en cours d’exécution. Quittez-le, puis réessayez.";
+
+/* Problems with updates and backups */
+"LOTRO's updates are turned off right now. Try again later." = "Les mises à jour de LOTRO sont désactivées pour le moment. Réessayez plus tard.";
+"Checking for updates was stopped." = "La recherche de mises à jour a été arrêtée.";
+"The last update didn't finish, so the game may be damaged." = "La dernière mise à jour n’a pas abouti. Le jeu est donc peut-être endommagé.";
+"The backups couldn't be checked, so nothing was changed. %@" = "Les sauvegardes n’ont pas pu être vérifiées. Rien n’a donc été modifié. %@";
+"The backup couldn't be restored. %@" = "La sauvegarde n’a pas pu être restaurée. %@";
+"There's no usable backup." = "Il n’y a pas de sauvegarde utilisable.";
+"The game, or another copy of this app, is using the game folder. Try again when it's done." = "Le jeu, ou une autre copie de cette app, utilise le dossier du jeu. Réessayez quand ce sera terminé.";
+"An earlier restore didn't finish. Quit and open the app again." = "Une restauration précédente n’a pas abouti. Quittez l’app, puis ouvrez-la à nouveau.";
+"There are backups in %@, but the file that describes them is missing." = "Il y a des sauvegardes dans %@, mais il manque le fichier qui les décrit.";
+"The list of running programs couldn't be read." = "La liste des programmes en cours d’exécution n’a pas pu être lue.";
+"The game or its launcher is running." = "Le jeu ou son lanceur est en cours d’exécution.";
+"The game or its launcher was opened before the update finished." = "Le jeu ou son lanceur a été ouvert avant la fin de la mise à jour.";
+"The patch server couldn't be reached, and the last update didn't finish." = "Le serveur de mise à jour est injoignable et la dernière mise à jour n’a pas abouti.";
+"LOTRO's patcher kept asking to update itself." = "L’outil de mise à jour de LOTRO a demandé plusieurs fois à se mettre à jour lui-même.";
+"LOTRO's patcher couldn't be run." = "L’outil de mise à jour de LOTRO n’a pas pu être exécuté.";
+"LOTRO's patch server stopped answering partway through the update." = "Le serveur de mise à jour de LOTRO a cessé de répondre pendant la mise à jour.";
+"The connection to the patch server failed." = "La connexion au serveur de mise à jour a échoué.";
+"The patcher stopped before it finished." = "L’outil de mise à jour s’est arrêté avant d’avoir terminé.";
+"A download failed. LOTRO's servers may be having trouble." = "Un téléchargement a échoué. Les serveurs de LOTRO ont peut-être des problèmes.";
+"LOTRO's patcher reported a problem: %@" = "L’outil de mise à jour de LOTRO a signalé un problème : %@";
+
+/* Problems with signing in and playing */
+"The saved password couldn't be read. Enter it again." = "Le mot de passe enregistré n’a pas pu être lu. Saisissez-le à nouveau.";
+"LOTRO didn't accept that username and password." = "LOTRO n’a pas accepté ce nom d’utilisateur et ce mot de passe.";
+"This account has no LOTRO subscription." = "Ce compte n’a pas d’abonnement LOTRO.";
+"The sign-in server couldn't be reached." = "Le serveur de connexion est injoignable.";
+"The sign-in server gave an answer that couldn't be read. It may be down for maintenance." = "La réponse du serveur de connexion n’a pas pu être lue. Il est peut-être en maintenance.";
+"LOTRO's login queue turned the request away. The world may be closed, or there were too many sign-ins in a short time. Try again in a few minutes." = "La file d’attente de LOTRO a refusé la demande. Le monde est peut-être fermé, ou il y a eu trop de connexions en peu de temps. Réessayez dans quelques minutes.";
+"The login queue's settings are missing." = "Les réglages de la file d’attente sont manquants.";
+"The login queue answered with error %@." = "La file d’attente a renvoyé l’erreur %@.";
+"%@ isn't available right now." = "%@ n’est pas disponible pour le moment.";
+"LOTRO wasn't started, because a copy of your game settings couldn't be saved first." = "LOTRO n’a pas été lancé, car une copie de vos réglages du jeu n’a pas pu être enregistrée avant.";
+"The game didn't start. CrossOver may need attention." = "Le jeu n’a pas démarré. CrossOver attend peut-être une action de votre part.";
+"The game closed right after it started." = "Le jeu s’est fermé juste après son lancement.";
+"The game's start settings are missing." = "Les réglages de lancement du jeu sont manquants.";
+"SSG changed how the game starts. Use the official launcher for now." = "SSG a changé la façon de lancer le jeu. Utilisez le lanceur officiel pour l’instant.";
+"The server list couldn't be read." = "La liste des serveurs n’a pas pu être lue.";
+"The server list has no worlds." = "La liste des serveurs ne contient aucun monde.";
+"The LOTRO server answered with error %@." = "Le serveur de LOTRO a renvoyé l’erreur %@.";
+"Refused an unexpected server address." = "Une adresse de serveur inattendue a été refusée.";
+"The list of loading screens couldn't be read." = "La liste des écrans de chargement n’a pas pu être lue.";

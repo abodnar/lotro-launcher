@@ -23,6 +23,7 @@ if [ ! -f "build/$icon.icns" ] || [ scripts/draw-icon.swift -nt "build/$icon.icn
   iconutil -c icns "build/$icon.iconset" -o "build/$icon.icns"
 fi
 cp "build/$icon.icns" "$app/Contents/Resources/AppIcon.icns"
+cp -R Resources/*.lproj "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,6 +31,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>com.evilsockmonster.lotro-launcher</string>
+  <!-- What the code says. The other languages are the folders in Resources. -->
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>LOTRO Launcher</string>
   <key>CFBundleExecutable</key><string>LOTRO Launcher</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -25,7 +25,7 @@ struct SettingsView: View {
                     ForEach(GameLanguage.allCases, id: \.self) { Text($0.ownName).tag($0) }
                 } label: {
                     Text("Game language")
-                    Text("The news follows it. The launcher itself stays in English.")
+                    Text("The news follows it. The launcher's own language is set in System Settings.")
                 }
                 .disabled(!model.canChangeLanguage)
             }
@@ -66,20 +66,20 @@ struct SettingsView: View {
             await model.changeLanguage(plan, keepsOld: keepsOld)
         } catch {
             let alert = NSAlert()
-            alert.messageText = "The language couldn't be changed"
-            alert.informativeText = LauncherModel.message(for: error)
+            alert.messageText = Message("The language couldn't be changed").shown
+            alert.informativeText = LauncherModel.message(for: error).shown
             alert.runModal()
         }
     }
 }
 
 @MainActor func languageQuestion(_ plan: LanguagePlan) -> NSAlert {
-    let alert = NSAlert(), old = plan.from.name
-    alert.messageText = "Download \(plan.to.name) (\(plan.downloadSize.formatted(.byteCount(style: .file))))?"
-    alert.informativeText = "The game stays in \(old) until \(plan.to.name) is ready. \(old) is then removed, unless you keep it. It can take up to a week to get that space back, because the launcher keeps a backup of the game."
-    alert.addButton(withTitle: "Download")
-    alert.addButton(withTitle: "Cancel")
+    let alert = NSAlert(), (old, new) = (plan.from, plan.to)
+    alert.messageText = Message("Download \(new) (\(bytes: plan.downloadSize))?").shown
+    alert.informativeText = Message("The game stays in \(old) until \(new) is ready. \(old) is then removed, unless you keep it. It can take up to a week to get that space back, because the launcher keeps a backup of the game.").shown
+    alert.addButton(withTitle: Message("Download").shown)
+    alert.addButton(withTitle: Message("Cancel").shown).keyEquivalent = "\u{1b}"
     alert.showsSuppressionButton = true
-    alert.suppressionButton?.title = "Keep \(old) too"
+    alert.suppressionButton?.title = Message("Keep \(old) too").shown
     return alert
 }

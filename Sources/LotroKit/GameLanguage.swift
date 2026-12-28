@@ -13,7 +13,7 @@ public enum GameLanguage: String, Sendable, CaseIterable {
         }
     }
 
-    /// Its name in the launcher, which speaks English.
+    /// Its name in the log. A `Message` says it in the Mac's language.
     public var name: String {
         switch self {
         case .english: "English"

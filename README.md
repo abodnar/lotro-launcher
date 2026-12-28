@@ -13,6 +13,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Lets you press Play while it checks for updates, and starts the game when the check is done
 - Copies the game before each update, so you can go back
 - Plays in English, German or French
+- Speaks English, German or French itself, whichever your Mac uses. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
 
 This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
@@ -44,7 +45,7 @@ If the world you've chosen is down, such as during maintenance, leave the launch
 
 ## Playing in German or French
 
-Choose **Game language** in Settings. The launcher itself stays in English, but the news follows the game.
+Choose **Game language** in Settings. The news follows it.
 
 The first time, the launcher downloads what's missing: about 4.6 GB for German, or 3.8 GB for French. It needs another 5 GB free while it works. You can cancel and go on later, for up to a week. The game stays in its old language until the new one is ready.
 

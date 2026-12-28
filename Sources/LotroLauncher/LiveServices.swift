@@ -14,14 +14,16 @@ func versions(_ install: GameInstall?) -> String {
     // The tool is inside the app, at Contents/SharedSupport/CrossOver/bin/wine.
     let crossOver = install.map { (0..<5).reduce($0.wine) { url, _ in url.deletingLastPathComponent() } }
     let crossOverVersion = crossOver.flatMap { NSDictionary(contentsOf: $0.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
-    return "LOTRO Launcher \(app["CFBundleShortVersionString"] ?? "?") (\(app["SourceVersion"] ?? "development")), macOS \(ProcessInfo.processInfo.operatingSystemVersionString), CrossOver \(crossOverVersion ?? "not found")"
+    // `ProcessInfo` says it in the Mac's language.
+    let system = NSDictionary(contentsOf: URL(filePath: "/System/Library/CoreServices/SystemVersion.plist")) ?? [:]
+    return "LOTRO Launcher \(app["CFBundleShortVersionString"] ?? "?") (\(app["SourceVersion"] ?? "development")), macOS Version \(system["ProductVersion"] ?? "?") (Build \(system["ProductBuildVersion"] ?? "?")), CrossOver \(crossOverVersion ?? "not found")"
 }
 
 func saveDiagnosticReport(to file: URL, install: GameInstall?) throws {
     let space = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
     let about = """
     \(versions(install))
-    Free space: \(space.map { $0.formatted(.byteCount(style: .file)) } ?? "unknown")
+    Free space: \(space.map { $0.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US"))) } ?? "unknown")
     Made at \(Date.now.formatted(.iso8601))
 
     This report has no password, login ticket or account name in it. Look through it before you share it.
@@ -114,7 +116,7 @@ extension LauncherServices {
             removeOldLanguage: { try languages.remove($0) },
             savePreferences: { try saveCopy(ofPreferences: preferences, before: $0, in: folder.appending(path: "Saved Game Settings"), now: .now) },
             allowNotifications: { await Notifications.live.allow() },
-            notify: { await Notifications.live.post($0, $1) },
+            notify: { await Notifications.live.post($0.shown, $1.shown) },
             now: { .now },
             pause: pause
         )

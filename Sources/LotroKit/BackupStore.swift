@@ -1,7 +1,7 @@
 import Foundation
 
 public enum BackupError: Error, Equatable {
-    case noBackup, restoreUnfinished, busy, system(String)
+    case noBackup, restoreUnfinished, busy, system(Message)
 }
 
 /// Keeps instant APFS clones of the game folder, so a damaged update can be undone.
@@ -253,7 +253,7 @@ public struct BackupStore: Sendable {
             note("Backup or leftover copy deleted")
         } catch CocoaError.fileNoSuchFile {
         } catch {
-            note("An old backup couldn't be deleted: \(error)")
+            note("An old backup couldn't be deleted: \(Message(error))")
         }
     }
 
@@ -274,7 +274,7 @@ public struct BackupStore: Sendable {
         return info.st_ino
     }
 
-    private static func systemError() -> BackupError { .system(String(cString: strerror(errno))) }
+    private static func systemError() -> BackupError { .system(Message(errno: errno)) }
 }
 
 /// An exclusive lock on the backups, which the system releases if the app ends.
@@ -284,7 +284,7 @@ public final class BackupLock: Sendable {
     init(file: URL) throws {
         // Closed on exec, so a program the app starts can't go on holding it.
         descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw BackupError.system(String(cString: strerror(errno))) }
+        guard descriptor >= 0 else { throw BackupError.system(Message(errno: errno)) }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             close(descriptor)
             throw BackupError.busy

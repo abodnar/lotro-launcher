@@ -22,11 +22,11 @@ struct LauncherLinks: Equatable {
 @MainActor @Observable final class LauncherModel {
     enum Phase: Equatable {
         case missing(LocateError)
-        case checking, updateAvailable, updating(PatchProgress), updateFailed(String), restoring
-        case needsSignIn(message: String?), ready
+        case checking, updateAvailable, updating(PatchProgress), updateFailed(Message), restoring
+        case needsSignIn(message: Message?), ready
         case signingIn, chooseSubscription([Subscription]), queued(position: Int), starting, playing
-        case downloadingLanguage(GameLanguage, done: Int, total: Int), languageFailed(GameLanguage, String)
-        case busy(GameProcess), offline, patchServerSilent, error(String)
+        case downloadingLanguage(GameLanguage, done: Int, total: Int), languageFailed(GameLanguage, Message)
+        case busy(GameProcess), offline, patchServerSilent, error(Message)
 
         /// Whether the person can start something new.
         var isSettled: Bool {
@@ -77,7 +77,7 @@ struct LauncherLinks: Equatable {
     /// How far someone got who pressed Play or signed in while the check was still running.
     enum Early { case idle, signingIn, waiting }
 
-    struct SignInPrompt: Equatable { let message: String?, isChecking: Bool }
+    struct SignInPrompt: Equatable { let message: Message?, isChecking: Bool }
 
     private(set) var phase = Phase.checking {
         didSet {
@@ -93,7 +93,7 @@ struct LauncherLinks: Equatable {
     }
     private(set) var early = Early.idle
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
-    private(set) var earlyProblem: (message: String, needsPassword: Bool)?
+    private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
     private var acceptsEarly: Bool { phase == .checking && early == .idle && selectedWorld != nil }
     private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && savedUsername != nil) }
 
@@ -123,9 +123,9 @@ struct LauncherLinks: Equatable {
     private var willTell: Bool { awaitedWorld != nil && !notificationsAreOff }
 
     /// What's down, if anything, and what the person can expect.
-    var outage: (title: String, advice: String?)? {
+    var outage: (title: Message, advice: Message?)? {
         guard let name = serversAreDown ? "LOTRO" : selectedWorld.flatMap({ availability[$0.id] == false ? $0.id : nil }) else { return nil }
-        let advice = willTell ? "You'll be told when it's back." : awaitedWorld != nil ? "Notifications are off in System Settings." : nil
+        let advice: Message? = willTell ? "You'll be told when it's back." : awaitedWorld != nil ? "Notifications are off in System Settings." : nil
         return ("\(name) is down", advice)
     }
     private(set) var news: [NewsItem] = []
@@ -198,15 +198,17 @@ struct LauncherLinks: Equatable {
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
 
     private static let checkLifetime: TimeInterval = 3600
-    private static let patchingIsOff = "LOTRO's updates are turned off right now. Try again later."
-    private static let stopped = "Checking for updates was stopped."
+    /// macOS puts its own words around this.
+    private static var unlockReason: Message { "sign in to LOTRO" }
+    private static var patchingIsOff: Message { "LOTRO's updates are turned off right now. Try again later." }
+    private static var stopped: Message { "Checking for updates was stopped." }
     /// How far a patcher from an earlier launch got isn't shown, only that it's stuck.
     private static let stuck: Phase = {
         var progress = PatchProgress()
         progress.isStuck = true
         return .updating(progress)
     }()
-    private static let interrupted = "The last update didn't finish, so the game may be damaged."
+    private static var interrupted: Message { "The last update didn't finish, so the game may be damaged." }
 
     init(services: @escaping (GameInstall) throws -> LauncherServices, locate: @escaping () throws(LocateError) -> GameInstall,
          credentials: any CredentialStore, settings: LauncherSettings, log: ActivityLog? = nil, quit: @escaping () -> Void) {
@@ -466,7 +468,7 @@ struct LauncherLinks: Equatable {
         }
     }
 
-    private func tell(_ title: String) {
+    private func tell(_ title: Message) {
         guard let services else { return }
         telling = Task {
             let isSent = await services.notify(title, "The world is up again.")
@@ -766,7 +768,7 @@ struct LauncherLinks: Equatable {
         await playIfWaiting()
     }
 
-    private func endEarly(problem: (message: String, needsPassword: Bool)?) {
+    private func endEarly(problem: (message: Message, needsPassword: Bool)?) {
         early = .idle
         earlyProblem = problem
         // The check finished first, and left the rest to this.
@@ -802,7 +804,7 @@ struct LauncherLinks: Equatable {
         }
     }
 
-    private enum Authentication { case signedIn, cancelled, needsPassword(String?), failed(String) }
+    private enum Authentication { case signedIn, cancelled, needsPassword(Message?), failed(Message) }
 
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
@@ -810,7 +812,7 @@ struct LauncherLinks: Equatable {
         guard signedIn == nil else { return .signedIn }
         guard savedUsername != nil else { return .needsPassword(nil) }
         do {
-            let saved = try await credentials.unlock(reason: "sign in to LOTRO")
+            let saved = try await credentials.unlock(reason: Self.unlockReason.shown)
             signedIn = (saved.username, try await login(services, center, saved.username, saved.password), services.now())
             return .signedIn
         } catch CredentialError.cancelled {
@@ -818,7 +820,7 @@ struct LauncherLinks: Equatable {
         } catch CredentialError.unusable {
             return .needsPassword("The saved password couldn't be read. Enter it again.")
         } catch LoginError.rejected(let message) {
-            return .needsPassword(message)
+            return .needsPassword(Message(verbatim: message))
         } catch {
             return .failed(Self.message(for: error))
         }
@@ -911,7 +913,7 @@ struct LauncherLinks: Equatable {
             }
             if settings.playedLanguage != settings.gameLanguage {
                 do { try services.savePreferences(settings.gameLanguage) } catch {
-                    log?.note("The game's settings couldn't be copied: \(error.localizedDescription)")
+                    log?.note("The game's settings couldn't be copied: \(Message(error))")
                     phase = .error("LOTRO wasn't started, because a copy of your game settings couldn't be saved first.")
                     return
                 }
@@ -1003,11 +1005,11 @@ struct LauncherLinks: Equatable {
         return try await task.value
     }
 
-    static func notPatched(_ language: GameLanguage) -> String { "LOTRO's patcher didn't change the game to \(language.name)." }
+    static func notPatched(_ language: GameLanguage) -> Message { "LOTRO's patcher didn't change the game to \(language)." }
 
-    private static func unavailable(_ world: World) -> String { "\(world.id) isn't available right now." }
+    private static func unavailable(_ world: World) -> Message { "\(world.id) isn't available right now." }
 
-    static func name(of process: GameProcess) -> String {
+    static func name(of process: GameProcess) -> Message {
         switch process {
         case .none: "Nothing"
         case .game: "The game"
@@ -1016,11 +1018,11 @@ struct LauncherLinks: Equatable {
         }
     }
 
-    static func message(for error: any Error) -> String {
+    static func message(for error: any Error) -> Message {
         switch error {
         case let error as ServerError: error.reason
         // The second is SSG's wording for a wrong username or password.
-        case LoginError.rejected(let message): message.isEmpty || message.contains("Subscriber Formal Entity") ? "LOTRO didn't accept that username and password." : message
+        case LoginError.rejected(let message): message.isEmpty || message.contains("Subscriber Formal Entity") ? "LOTRO didn't accept that username and password." : Message(verbatim: message)
         case LoginError.noSubscription: "This account has no LOTRO subscription."
         case LoginError.unreachable: "The sign-in server couldn't be reached."
         case LoginError.badReply: "The sign-in server gave an answer that couldn't be read. It may be down for maintenance."
@@ -1028,7 +1030,7 @@ struct LauncherLinks: Equatable {
         case BackupError.noBackup: "There's no usable backup."
         case BackupError.busy: "The game, or another copy of this app, is using the game folder. Try again when it's done."
         case BackupError.restoreUnfinished: "An earlier restore didn't finish. Quit and open the app again."
-        default: error.localizedDescription
+        default: Message(error)
         }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import LotroKit
 
 func fixture(_ name: String) throws -> Data {
@@ -37,4 +38,10 @@ final class Counter: @unchecked Sendable {
     func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
     func record(_ number: Int) { lock.withLock { values.append(number) } }
     var recorded: [Int] { lock.withLock { values } }
+}
+
+/// Looks messages up as an app in this language would.
+func translated<Output>(into language: String, _ work: () throws -> Output) throws -> Output {
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/\(language).lproj").standardizedFileURL
+    return try Message.$bundle.withValue(#require(Bundle(url: folder)), operation: work)
 }

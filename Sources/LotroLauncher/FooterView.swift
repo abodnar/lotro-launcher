@@ -49,7 +49,7 @@ struct FooterView: View {
         case .signingIn: waiting("Signing in…")
         case .chooseSubscription(let subscriptions): SubscriptionView(model: model, subscriptions: subscriptions)
         case .queued(let position):
-            message("Waiting for \(model.selectedWorld?.id ?? "the world")", "Place in line: \(position.formatted())") {
+            message(model.selectedWorld.map { "Waiting for \($0.id)" } ?? "Waiting for the world", "Place in line: \(position)") {
                 Button("Cancel") { model.cancelQueue() }.controlSize(.large).keyboardShortcut(.cancelAction)
             }
         case .starting: waiting("Starting LOTRO…")
@@ -60,7 +60,7 @@ struct FooterView: View {
                 Button("Cancel") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
             }
         case .languageFailed(let language, let reason):
-            message("\(language.name) wasn't added", "\(reason) The game is still in \(model.settings.gameLanguage.name).") {
+            message("\(language) wasn't added", "\(reason) The game is still in \(model.settings.gameLanguage).") {
                 Button("Not Now") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
                 action("Try Again") { await model.retry() }
             }
@@ -74,7 +74,7 @@ struct FooterView: View {
                 action("Try Again") { await model.retry() }
             }
         case .patchServerSilent:
-            message("LOTRO's patch server isn't answering", model.outage.map { "\($0.title). \($0.advice ?? "")" } ?? "The game wasn't changed. Try again in a few minutes.") {
+            message("LOTRO's patch server isn't answering", model.outage.map(Self.line) ?? "The game wasn't changed. Try again in a few minutes.") {
                 action("Try Again") { await model.retry() }
             }
         case .error(let reason):
@@ -82,20 +82,20 @@ struct FooterView: View {
         }
     }
 
-    private func waiting(_ text: String) -> some View {
+    private func waiting(_ text: Message) -> some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text(text)
+            Text(text.shown)
             Spacer()
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func message(_ title: String, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+    private func message(_ title: Message, _ detail: Message, @ViewBuilder buttons: () -> some View) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail).foregroundStyle(.secondary).lineLimit(3).help(detail)
+                Text(title.shown).font(.headline)
+                Text(detail.shown).foregroundStyle(.secondary).lineLimit(4).help(detail.shown)
             }
             .accessibilityElement(children: .combine)
             Spacer()
@@ -103,11 +103,14 @@ struct FooterView: View {
         }
     }
 
-    private func action(_ title: String, _ run: @escaping @MainActor () async -> Void) -> some View {
-        Button(title) { Task { await run() } }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+    private func action(_ title: Message, _ run: @escaping @MainActor () async -> Void) -> some View {
+        Button(title.shown) { Task { await run() } }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
     }
 
-    private static func title(for error: LocateError) -> String {
+    /// What's down, as one line.
+    fileprivate static func line(_ outage: (title: Message, advice: Message?)) -> Message { "\(outage.title). \(outage.advice ?? "")" }
+
+    private static func title(for error: LocateError) -> Message {
         switch error {
         case .crossOverMissing: "CrossOver wasn't found"
         case .bottleMissing: "The LOTRO bottle wasn't found"
@@ -115,7 +118,7 @@ struct FooterView: View {
         }
     }
 
-    private static func detail(for error: LocateError) -> String {
+    private static func detail(for error: LocateError) -> Message {
         switch error {
         case .crossOverMissing: "LOTRO is a Windows game and needs CrossOver to run."
         case .bottleMissing: "Choose the CrossOver bottle that has the game in it."
@@ -132,16 +135,16 @@ private struct ReadyView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Picker("World", selection: $model.selectedWorld) {
                     ForEach(model.worlds) { world in
-                        Text(model.availability[world.id] == false ? "\(world.id) (unavailable)" : world.id).tag(Optional(world))
+                        Text(model.availability[world.id] == false ? Message("\(world.id) (unavailable)").shown : world.id).tag(Optional(world))
                     }
                 }
                 .labelsHidden().frame(width: 220).accessibilityLabel("World")
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
-                        Label(problem.message, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(problem.message)
+                        Label(problem.message.shown, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(problem.message.shown)
                     } else {
                         Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text(status).foregroundStyle(.secondary)
+                        Text(status.shown).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -162,10 +165,11 @@ private struct ReadyView: View {
         }
     }
 
-    private var status: String {
-        if let outage = model.outage, let advice = outage.advice { return "\(outage.title). \(advice)" }
-        let world = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
-        return "\(world) \(model.phase == .checking ? "Checking for updates…" : "Game is up to date.")"
+    private var status: Message {
+        if let outage = model.outage, outage.advice != nil { return FooterView.line(outage) }
+        let world: Message = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
+        let game: Message = model.phase == .checking ? "Checking for updates…" : "Game is up to date."
+        return "\(world) \(game)"
     }
 }
 
@@ -179,7 +183,7 @@ private struct SignInView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let message = prompt.message {
-                Label(message, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(message)
+                Label(message.shown, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(message.shown)
             }
             HStack(spacing: 10) {
                 TextField("Username", text: $model.signInName).textContentType(.username).focused($focus, equals: .username)
@@ -195,7 +199,7 @@ private struct SignInView: View {
             HStack {
                 if model.settings.useTouchID { Toggle("Remember with Touch ID", isOn: $model.remembersPassword) }
                 Spacer()
-                if let outage = model.outage { Text("\(outage.title). \(outage.advice ?? "")").foregroundStyle(.secondary).lineLimit(1) }
+                if let outage = model.outage { Text(FooterView.line(outage).shown).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing) }
                 else if prompt.isChecking { Text("Checking for updates…").foregroundStyle(.secondary) }
             }
         }
@@ -234,17 +238,16 @@ struct LanguageProgressView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Downloading \(language.name)").font(.headline)
+            Text(Message("Downloading \(language)").shown).font(.headline)
             // With nothing left to download, what's here is still being checked.
             if done < total { ProgressView(value: Double(done), total: Double(total)) } else { ProgressView().progressViewStyle(.linear) }
-            Text(detail).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            Text(detail.shown).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 
-    var detail: String {
-        func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
-        return done < total ? "\(size(done)) of \(size(total)). If you cancel, you can go on later." : "Checking the files"
+    var detail: Message {
+        done < total ? "\(bytes: done) of \(bytes: total). If you cancel, you can go on later." : "Checking the files"
     }
 }
 
@@ -255,25 +258,25 @@ struct UpdateProgressView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Updating LOTRO").font(.headline)
             if let fraction { ProgressView(value: fraction) } else { ProgressView().progressViewStyle(.linear) }
-            Text(detail).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            Text(detail.shown).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 
     /// What's being counted now. Steps differ in size, so this is only a rough guide to the time left.
-    private var count: (done: Int, total: Int, name: String)? {
-        if progress.filesDone < progress.filesTotal { return (progress.filesDone, progress.filesTotal, "File") }
-        if (1..<max(progress.stepsTotal, 1)).contains(progress.stepsDone) { return (progress.stepsDone, progress.stepsTotal, "Preparing game data, step") }
+    private var count: (done: Int, total: Int, work: Message)? {
+        let (files, steps, downloads) = (progress.filesDone, progress.stepsDone, progress.dataDownloaded)
+        if files < progress.filesTotal { return (files, progress.filesTotal, "File \(files + 1) of \(progress.filesTotal)") }
+        if (1..<max(progress.stepsTotal, 1)).contains(steps) { return (steps, progress.stepsTotal, "Preparing game data, step \(steps + 1) of \(progress.stepsTotal)") }
         // Nothing counted yet may mean that the patcher doesn't say how far along it is.
-        return progress.dataDownloaded > 0 && progress.dataDownloaded < progress.dataPatches ? (progress.dataDownloaded, progress.dataPatches, "Downloading game data, step") : nil
+        return downloads > 0 && downloads < progress.dataPatches ? (downloads, progress.dataPatches, "Downloading game data, step \(downloads + 1) of \(progress.dataPatches)") : nil
     }
 
     var fraction: Double? { count.map { Double($0.done) / Double($0.total) } }
 
-    var detail: String {
+    var detail: Message {
         let isDownloading = progress.filesDone < progress.filesTotal || progress.dataDownloaded < progress.dataPatches
-        let size = progress.bytesTotal > 0 && isDownloading ? "\(progress.bytesTotal.formatted(.byteCount(style: .file))) to download" : nil
-        let work = if let count { "\(count.name) \(count.done + 1) of \(count.total)" } else { isDownloading ? "Updating game data" : "Finishing" }
-        return [work, size].compactMap(\.self).joined(separator: ", ")
+        let work = count?.work ?? (isDownloading ? "Updating game data" : "Finishing")
+        return progress.bytesTotal > 0 && isDownloading ? "\(work), \(bytes: progress.bytesTotal) to download" : work
     }
 }

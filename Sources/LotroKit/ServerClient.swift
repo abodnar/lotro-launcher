@@ -80,8 +80,8 @@ public struct LauncherConfig: Sendable {
 }
 
 public struct ServerError: Error, Equatable {
-    public let reason: String
-    public init(reason: String) { self.reason = reason }
+    public let reason: Message
+    public init(reason: Message) { self.reason = reason }
 }
 
 public struct ServerClient: Sendable {

@@ -22,6 +22,8 @@ jobs:
       - run: swift test
       # Neither CrossOver nor the game is here, so this checks only that the app is put together properly and opens.
       - run: scripts/build-app.sh
+      - run: scripts/test-in-app.sh de
+      - run: scripts/test-in-app.sh fr
       - name: Open the app
         run: |
           "build/LOTRO Launcher.app/Contents/MacOS/LOTRO Launcher" &

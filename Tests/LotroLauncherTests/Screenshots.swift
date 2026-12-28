@@ -6,6 +6,7 @@ import Testing
 
 /// Draws every state of the window for a person to look at. Runs only when asked:
 /// `SCREENSHOTS=/some/folder BANNER=/some/image.png swift test --filter Screenshots`
+/// For another language, `scripts/test-in-app.sh de Screenshots` in place of `swift test`.
 @MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["SCREENSHOTS"] != nil)) struct Screenshots {
     @Test func everyState() async throws {
         let environment = ProcessInfo.processInfo.environment, folder = URL(filePath: environment["SCREENSHOTS"]!)
@@ -24,10 +25,13 @@ import Testing
             ("failed", .updateFailed("The last update didn't finish, so the game may be damaged.")), ("restoring", .restoring), ("signing-in", .signingIn),
             ("subscriptions", .chooseSubscription([.init(id: "1", title: "First"), .init(id: "2", title: "Second")])), ("queued", .queued(position: 1204)),
             ("starting", .starting), ("playing", .playing), ("busy", .busy(.officialLauncher)), ("offline", .offline), ("silent", .patchServerSilent),
-            ("error", .error("Peregrin [RP] isn't available right now.")), ("missing", .missing(.crossOverMissing)),
+            ("error", .error("\("Peregrin [RP]") isn't available right now.")), ("missing", .missing(.crossOverMissing)), ("missing-game", .missing(.gameMissing)),
+            // The longest ones.
+            ("error-long", .error("LOTRO's login queue turned the request away. The world may be closed, or there were too many sign-ins in a short time. Try again in a few minutes.")),
+            ("failed-long", .updateFailed("The patch server couldn't be reached, and the last update didn't finish.")), ("rejected-long", .needsSignIn(message: LauncherModel.message(for: LoginError.badReply))), ("busy-long", .busy(.patcher)),
             ("language", .downloadingLanguage(.german, done: 1_200_000_000, total: 4_616_670_872)), ("language-checking", .downloadingLanguage(.german, done: 1, total: 1)),
-            ("language-space", .languageFailed(.german, "There isn't enough free space. German needs 9.62 GB while it's being added.")),
-            ("language-failed", .languageFailed(.german, "The internet connection was lost.")), ("language-unproven", .languageFailed(.german, LauncherModel.notPatched(.german))),
+            ("language-space", .languageFailed(.german, "There isn't enough free space. \(GameLanguage.german) needs \(bytes: 9_620_000_000) while it's being added.")),
+            ("language-failed", .languageFailed(.german, Message(URLError(.networkConnectionLost)))), ("language-unproven", .languageFailed(.german, LauncherModel.notPatched(.german))),
         ]
         let tests = LauncherModelTests()
         tests.outside.backup.kept = .init(folder: "f", inode: 1, date: .now)

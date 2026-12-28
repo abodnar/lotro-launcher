@@ -61,7 +61,7 @@ struct LauncherServices: Sendable {
     /// Asks the person the first time. Returns whether notifications are allowed.
     var allowNotifications: @Sendable () async -> Bool
     /// Returns whether macOS took the notification.
-    var notify: @Sendable (_ title: String, _ detail: String) async -> Bool
+    var notify: @Sendable (_ title: Message, _ detail: Message) async -> Bool
 
     var now: @Sendable () -> Date
     var pause: @Sendable (Duration) async throws -> Void

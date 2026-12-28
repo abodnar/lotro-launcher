@@ -1,0 +1,5 @@
+/* Why macOS asks for something, and the line in the About window. The English is in build-app.sh. */
+"NSMicrophoneUsageDescription" = "LOTRO utilise le micro pour le chat vocal. Le jeu fonctionne aussi sans.";
+"NSCameraUsageDescription" = "Un programme Windows demande à utiliser la caméra. LOTRO fonctionne aussi sans.";
+"NSDocumentsFolderUsageDescription" = "LOTRO conserve ses réglages, ses plugins et ses captures d’écran dans votre dossier Documents.";
+"NSHumanReadableCopyright" = "Copyright © 2026 Adam Bodnar. Logiciel libre sous licence GNU GPL, version 3 ou ultérieure. Sans lien avec Standing Stone Games.";

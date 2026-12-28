@@ -19,13 +19,13 @@ import Testing
     @Test func preparingGameData() {
         let view = view { ($0.dataPatches, $0.stepsDone, $0.stepsTotal, $0.bytesTotal) = (40, 4, 10, 1_200_000_000) }
         #expect(view.fraction == 0.4)
-        #expect(view.detail == "Preparing game data, step 5 of 10, 1.2 GB to download")
+        #expect(view.detail == "Preparing game data, step 5 of 10, \(bytes: 1_200_000_000) to download")
     }
 
     @Test func downloadingGameData() {
         let view = view { ($0.dataPatches, $0.dataDownloaded, $0.stepsDone, $0.stepsTotal, $0.bytesTotal) = (40, 13, 10, 10, 1_200_000_000) }
         #expect(view.fraction == 13.0 / 40)
-        #expect(view.detail == "Downloading game data, step 14 of 40, 1.2 GB to download")
+        #expect(view.detail == "Downloading game data, step 14 of 40, \(bytes: 1_200_000_000) to download")
     }
 
     /// The bar moves without filling when the patcher's output doesn't say how far along it is.

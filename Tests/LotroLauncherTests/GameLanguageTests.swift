@@ -211,7 +211,7 @@ import Testing
     // MARK: What it says
 
     @Test func theDownloadIsCounted() {
-        #expect(LanguageProgressView(language: .german, done: 1_200_000_000, total: 4_616_670_872).detail == "1.2 GB of 4.62 GB. If you cancel, you can go on later.")
+        #expect(LanguageProgressView(language: .german, done: 1_200_000_000, total: 4_616_670_872).detail == "\(bytes: 1_200_000_000) of \(bytes: 4_616_670_872). If you cancel, you can go on later.")
         #expect(LanguageProgressView(language: .german, done: 5, total: 5).detail == "Checking the files")
     }
 
@@ -219,7 +219,7 @@ import Testing
         let file = try #require(GameFile(listed: "client_local_DE.dat", from: #"\client_local_DE.dat"#, size: 4_600_000_000, md5: String(repeating: "0", count: 32),
                                          base: URL(string: "http://installer.lotro.com/")!, language: .german))
         let question = languageQuestion(LanguagePlan(from: .english, to: .german, files: [file], missing: [file], leftovers: [], mark: nil))
-        #expect(question.messageText == "Download German (4.6 GB)?")
+        #expect(question.messageText == Message("Download German (\(bytes: 4_600_000_000))?").shown)
         #expect(question.suppressionButton?.title == "Keep English too" && question.suppressionButton?.state == .off)
     }
 }

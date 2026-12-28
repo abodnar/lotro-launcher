@@ -13,7 +13,7 @@ public struct PatchProgress: Sendable, Equatable {
 }
 
 public enum PatchOutcome: Sendable, Equatable {
-    case success(changed: Bool), selfPatch, neverConnected, failed(String)
+    case success(changed: Bool), selfPatch, neverConnected, failed(Message)
 }
 
 /// How far a patcher got, from everything it has printed.
@@ -60,7 +60,7 @@ public struct PatchOutputParser {
     public private(set) var progress = PatchProgress()
     private let mode: Mode
     private var partial = Data()
-    private var failure: String?
+    private var failure: Message?
     private var connectionFailed = false, selfPatch = false, finished = false
     private var checkedData = false, countingSteps = false
     /// Remembered apart from the counts, because a later count can be zero.
@@ -156,7 +156,7 @@ public struct PatchOutputParser {
     }
 
     /// A failed download's line may say only `Failed!`.
-    private static func explain(_ line: String) -> String {
+    private static func explain(_ line: String) -> Message {
         line.hasPrefix("Downloading") || line == "Failed!"
             ? "A download failed. LOTRO's servers may be having trouble."
             : "LOTRO's patcher reported a problem: \(line)"

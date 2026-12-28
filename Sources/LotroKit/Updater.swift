@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 public enum UpdateResult: Sendable, Equatable {
-    case upToDate, updated, offline, blocked(GameProcess), failed(String)
+    case upToDate, updated, offline, blocked(GameProcess), failed(Message)
 }
 
 /// Runs LOTRO's own patcher in the bottle, with a backup made first.
@@ -190,7 +190,7 @@ public struct Updater: Sendable {
         let clock = ContinuousClock(), start = clock.now
         note("Patcher started for \(mode == .full ? "an update" : "a preview") in \(language.name)")
         func ended(_ result: String, _ detail: String) {
-            note("Patcher ended after \((clock.now - start).formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)))): \(detail)")
+            note("Patcher ended after \((clock.now - start).formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)).locale(Locale(identifier: "en_US")))): \(detail)")
             keepLog(result)
         }
         // As an argument of its own, `DE` would be turned into the path of the game's `de` folder by CrossOver.
@@ -223,7 +223,7 @@ public struct Updater: Sendable {
             }
         } catch {
             _ = await stopWatching(watch)
-            ended("failed", "it couldn't be run, \(error)")
+            ended("failed", "it couldn't be run, \(Message(error))")
             return (.failed("LOTRO's patcher couldn't be run."), false)
         }
         let wasStopped = await stopWatching(watch), outcome = parser.finish()

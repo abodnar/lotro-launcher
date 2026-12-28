@@ -98,7 +98,7 @@ public struct LanguageFiles: Sendable {
 
     /// The language's own files, and the names and checksums of all files in its list.
     private func list(_ language: GameLanguage, _ config: LauncherConfig) async throws -> (files: [GameFile], names: [String], marks: [String: String]) {
-        let unreadable = ServerError(reason: "SSG's list of files for \(language.name) couldn't be read.")
+        let unreadable = ServerError(reason: "SSG's list of files for \(language) couldn't be read.")
         guard let version = config["Game.Version"], version.wholeMatch(of: /[0-9]+(\.[0-9]+)*/) != nil, let address = config["URL.AkamaiDownloadURL"].flatMap(URL.init(string:)),
               ["http", "https"].contains(address.scheme), address.host == Self.host, address.port == nil, address.user == nil, address.query == nil
         else { throw ServerError(reason: "SSG changed where the game's files are. Use the official launcher to change the language for now.") }
@@ -139,7 +139,7 @@ public struct LanguageFiles: Sendable {
         let here = Dictionary(uniqueKeysWithValues: files.map { ($0.md5, size(of: staged($0))) })
         let needed = files.reduce(0) { $0 + Int64($1.size - min(here[$1.md5] ?? 0, $1.size)) } + Self.spareSpace
         guard try freeSpace() >= needed else {
-            throw ServerError(reason: "There isn't enough free space. \(plan.to.name) needs \(needed.formatted(.byteCount(style: .file))) while it's being added.")
+            throw ServerError(reason: "There isn't enough free space. \(plan.to) needs \(bytes: Int(needed)) while it's being added.")
         }
         note("Downloading \(plan.to.name): \(files.count) files, \(plan.downloadSize) bytes, of which \(here.values.reduce(0, +)) are here already")
         let progress = Progress(files, onProgress)
@@ -225,7 +225,7 @@ public struct LanguageFiles: Sendable {
     private func place(_ file: GameFile) throws {
         guard let target = LotroKit.file(at: file.path, inside: gameFolder) else { throw ServerError(reason: "A link in the game folder leads somewhere else, so nothing was added there.") }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard clonefile(staged(file).path, target.path, UInt32(CLONE_NOFOLLOW)) == 0 || errno == EEXIST else { throw BackupError.system(String(cString: strerror(errno))) }
+        guard clonefile(staged(file).path, target.path, UInt32(CLONE_NOFOLLOW)) == 0 || errno == EEXIST else { throw BackupError.system(Message(errno: errno)) }
     }
 
     /// Clears away downloads that nobody came back for.
@@ -250,7 +250,7 @@ public struct LanguageFiles: Sendable {
     @discardableResult
     public func remove(_ plan: LanguagePlan) throws -> Int {
         try whileGameIsUnused {
-            guard isPatched(plan), plan.files.allSatisfy({ exists($0.path) }) else { throw ServerError(reason: "\(plan.to.name) isn't complete, so \(plan.from.name) stays.") }
+            guard isPatched(plan), plan.files.allSatisfy({ exists($0.path) }) else { throw ServerError(reason: "\(plan.to) isn't complete, so \(plan.from) stays.") }
             var removed = 0
             for path in plan.leftovers {
                 guard let file = LotroKit.file(at: path, inside: gameFolder), (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }

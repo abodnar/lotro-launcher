@@ -103,7 +103,7 @@ struct LauncherCommands: Commands {
         }
     }
 
-    private func link(_ title: String, _ url: URL?) -> some View {
+    private func link(_ title: LocalizedStringKey, _ url: URL?) -> some View {
         Button(title) { if let url { NSWorkspace.shared.open(url) } }.disabled(url == nil)
     }
 }
@@ -111,12 +111,12 @@ struct LauncherCommands: Commands {
 // MARK: Dialogs
 
 /// Returns whether the first, default button was chosen.
-@MainActor func ask(_ question: String, _ detail: String, confirm: String, cancel: String) -> Bool {
+@MainActor func ask(_ question: Message, _ detail: Message, confirm: Message, cancel: Message) -> Bool {
     let alert = NSAlert()
-    alert.messageText = question
-    alert.informativeText = detail
-    alert.addButton(withTitle: confirm)
-    let second = alert.addButton(withTitle: cancel)
+    alert.messageText = question.shown
+    alert.informativeText = detail.shown
+    alert.addButton(withTitle: confirm.shown)
+    let second = alert.addButton(withTitle: cancel.shown)
     if cancel == "Cancel" { second.keyEquivalent = "\u{1b}" }
     return alert.runModal() == .alertFirstButtonReturn
 }
@@ -129,9 +129,9 @@ struct LauncherCommands: Commands {
 
 @MainActor func saveReport(_ model: LauncherModel) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = "LOTRO Launcher Report.zip"
+    panel.nameFieldStringValue = Message("LOTRO Launcher Report.zip").shown
     panel.allowedContentTypes = [.zip]
-    panel.message = "The report has the launcher's and patcher's logs, but no password or account name. It isn't sent anywhere."
+    panel.message = Message("The report has the launcher's and patcher's logs, but no password or account name. It isn't sent anywhere.").shown
     guard panel.runModal() == .OK, let file = panel.url else { return }
     let install = try? locateGame(model.settings)
     Task {
@@ -140,7 +140,7 @@ struct LauncherCommands: Commands {
             NSWorkspace.shared.activateFileViewerSelecting([file])
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = "The report couldn't be saved"
+            alert.messageText = Message("The report couldn't be saved").shown
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
@@ -152,8 +152,8 @@ struct LauncherCommands: Commands {
     panel.canChooseFiles = isApp
     panel.canChooseDirectories = !isApp
     if isApp { panel.allowedContentTypes = [.application] }
-    panel.message = isApp ? "Choose CrossOver." : "Choose the CrossOver bottle that has LOTRO in it."
-    panel.prompt = "Choose"
+    panel.message = (isApp ? "Choose CrossOver." : "Choose the CrossOver bottle that has LOTRO in it." as Message).shown
+    panel.prompt = Message("Choose").shown
     panel.directoryURL = isApp ? .applicationDirectory : .applicationSupportDirectory.appending(path: "CrossOver/Bottles")
     guard panel.runModal() == .OK, let url = panel.url else { return }
     if isApp { model.settings.crossOverPath = url.path } else { model.settings.bottlesPath = url.path }
