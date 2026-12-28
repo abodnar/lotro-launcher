@@ -31,6 +31,8 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 
 - If the patch server doesn't answer, or goes away during a check, the app stops the patcher and tries once more. It waits 30 seconds, or 2 minutes for a check that's still connected.
 - Once an update is changing the game, the app never stops it by itself. After 2 minutes without any progress, it offers **Stop and Try Again**.
+- That includes a patcher left over from an earlier launch. The app stops only a patcher that holds its own `patcher.log` open, so never one that something else started.
+- Progress means new output in that log. Time before the Mac last woke up doesn't count.
 - A repair doesn't replace an older backup, in case the game was already broken.
 - **Ask before installing updates** downloads program files before asking, and can't see an update that changes only game data.
 - If SSG turns patching off (`DisablePatch` in its launcher settings), the app skips the check.

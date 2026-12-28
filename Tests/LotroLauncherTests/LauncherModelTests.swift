@@ -30,6 +30,8 @@ final class Outside: @unchecked Sendable {
     /// Runs once an update has reported its progress.
     var afterProgress: @MainActor () async -> Void = {}
     var canStop = true
+    /// Whether a patcher from an earlier launch is stuck.
+    var leftover: @MainActor () async throws -> Bool = { false }
     var pendingPreview = false
     var backup = BackupStore.State()
     var saved: Credentials? = Credentials(username: "me", password: "pw")
@@ -144,7 +146,7 @@ struct FakeCredentials: CredentialStore {
                 return outside.backup
             },
             expireBackup: { outside.note("expire") },
-            stopSilentPatcher: { outside.note("stop silent") },
+            stopSilentPatcher: { outside.note("stop silent"); return try await outside.leftover() },
             stopStuckPatcher: { outside.note("stop stuck"); return outside.canStop },
             gameProcess: { outside.next(\.processes) },
             startGame: { outside.note("start"); outside.requests.append($0); await outside.duringStart(); return outside.next(\.starts) },
@@ -402,6 +404,102 @@ struct FakeCredentials: CredentialStore {
         outside.processes = [.patcher, .none]
         #expect(await opened().phase == .ready)
         #expect(outside.count("stop silent") == 1)
+    }
+
+    /// Opens while a patcher from an earlier launch is stuck, until `press` ends it.
+    func openedWithLeftover(press: @escaping @MainActor (LauncherModel) -> Void) async -> (model: LauncherModel, seen: [LauncherModel.Phase]) {
+        outside.backup = damaged
+        outside.processes = [.patcher]
+        outside.leftover = { true }
+        let model = model()
+        outside.duringPause = { _ in await press(model) }
+        let seen = await phases(of: model) { await model.open() }
+        return (model, seen)
+    }
+
+    static let stuck: LauncherModel.Phase = {
+        var progress = PatchProgress()
+        progress.isStuck = true
+        return .updating(progress)
+    }()
+
+    @Test func aStuckPatcherFromAnEarlierLaunchIsStoppedAndTriedAgain() async throws {
+        let (model, seen) = await openedWithLeftover { model in
+            #expect(model.phase == Self.stuck)
+            // Pressing twice is the same as pressing once.
+            model.stopStuckUpdate()
+            model.stopStuckUpdate()
+            self.outside.processes = [.none]
+        }
+        #expect(seen.contains(Self.stuck))
+        #expect(model.phase == .ready && outside.count("update p:1") == 1)
+        #expect(try #require(outside.events.lastIndex(of: "stop stuck")) < #require(outside.events.firstIndex(of: "recover")))
+        // The next failure isn't one that was asked for.
+        outside.results = [.failed("no")]
+        await model.checkForUpdates()
+        #expect(model.phase == .updateFailed("no") && outside.count("update p:1") == 2)
+    }
+
+    @Test func aStuckPatcherFromAnEarlierLaunchIsNotStoppedUnasked() async {
+        var waits = 0
+        let (model, seen) = await openedWithLeftover { _ in
+            waits += 1
+            if waits == 5 { self.outside.processes = [.none] }
+        }
+        guard case .updateFailed = model.phase else { Issue.record("\(model.phase)"); return }
+        #expect(outside.count("stop stuck") == 0 && outside.count("update p:1") == 0)
+        // The button stays put between looks.
+        #expect(seen.count { $0 == Self.stuck } == 1)
+    }
+
+    /// It may have finished or not, so the person decides what's next, as after any interrupted update.
+    @Test func aPatcherThatEndsJustBeforeItIsStoppedIsNotTriedAgain() async {
+        outside.canStop = false
+        let (model, _) = await openedWithLeftover { model in
+            model.stopStuckUpdate()
+            self.outside.processes = [.none]
+        }
+        guard case .updateFailed = model.phase else { Issue.record("\(model.phase)"); return }
+        #expect(outside.count("update p:1") == 0)
+    }
+
+    @Test func aStopThatFailsCanBeTriedAgain() async {
+        outside.canStop = false
+        let (model, _) = await openedWithLeftover { model in
+            #expect(model.phase == Self.stuck)
+            model.stopStuckUpdate()
+            if self.outside.canStop { self.outside.processes = [.none] }
+            self.outside.canStop = true
+        }
+        #expect(model.phase == .ready && outside.count("stop stuck") == 2)
+    }
+
+    @Test(arguments: [true, false]) func theButtonGoesAwayWhenItMovesAgain(fails: Bool) async {
+        var waits = 0
+        _ = await openedWithLeftover { model in
+            waits += 1
+            if waits == 1 {
+                self.outside.leftover = { if fails { throw BackupError.busy } else { return false } }
+            } else {
+                #expect(model.phase == .busy(.patcher))
+                model.stopStuckUpdate()
+                self.outside.processes = [.none]
+            }
+        }
+        #expect(waits == 2 && outside.count("stop stuck") == 0)
+    }
+
+    @Test func aStoppedPatcherIsNotTriedAgainWhileUpdatesAreOff() async {
+        outside.patchingIsOff = true
+        let (model, _) = await openedWithLeftover { model in
+            model.stopStuckUpdate()
+            self.outside.processes = [.none]
+        }
+        #expect(model.phase == .updateFailed("LOTRO's updates are turned off right now. Try again later."))
+        // Opening again later doesn't go on with it by itself.
+        outside.patchingIsOff = false
+        await model.open()
+        #expect(outside.count("update p:1") == 0)
     }
 
     @Test func otherProgramsAreOnlyWaitedFor() async {

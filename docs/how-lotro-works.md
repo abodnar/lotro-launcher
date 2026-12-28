@@ -20,6 +20,7 @@ What this project learned by watching the official software and testing on copie
 
 - The program must be a `C:\` path. `--workdir` is a Mac path.
 - macOS holds this app answerable for what the game asks for. `scripts/build-app.sh` declares a reason for the microphone, the camera and the Documents folder. Without one, macOS aborts the request and the game hangs on a black screen. To check for that, run `sample` on `lotroclient64.exe` and look for `__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__`.
+- A Windows program holds the file that its output goes to open for as long as it runs. No other program does, apart from CrossOver's own, so that's how the app knows its own patcher. This was tested with CrossOver's `ping.exe`.
 - The game's window opens behind the app that started it. The launcher has to hand over the front (`GameFocus.swift`).
 
 ## Server information

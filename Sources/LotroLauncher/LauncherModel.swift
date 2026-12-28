@@ -179,6 +179,12 @@ struct LauncherLinks: Equatable {
     private static let checkLifetime: TimeInterval = 3600
     private static let patchingIsOff = "LOTRO's updates are turned off right now. Try again later."
     private static let stopped = "Checking for updates was stopped."
+    /// How far a patcher from an earlier launch got isn't shown, only that it's stuck.
+    private static let stuck: Phase = {
+        var progress = PatchProgress()
+        progress.isStuck = true
+        return .updating(progress)
+    }()
     private static let interrupted = "The last update didn't finish, so the game may be damaged."
 
     init(services: @escaping (GameInstall) throws -> LauncherServices, locate: @escaping () throws(LocateError) -> GameInstall,
@@ -200,6 +206,7 @@ struct LauncherLinks: Equatable {
         phase = .checking
         earlyProblem = nil
         hasRecovered = false
+        stoppedUpdate = false
         let services: LauncherServices
         do {
             services = try makeServices(try locate())
@@ -223,6 +230,7 @@ struct LauncherLinks: Equatable {
             refreshBackup(services)
             if state.activity != .idle {
                 phase = .updateFailed(Self.interrupted)
+                if stoppedUpdate { await patchAgain(isRepair: false) }
                 return
             }
         } catch {
@@ -280,9 +288,12 @@ struct LauncherLinks: Equatable {
             while true {
                 let running = try services.gameProcess()
                 if running == .none { return true }
-                phase = running == .game ? .playing : .busy(running)
-                // A failure here only means waiting longer.
-                if running == .patcher { try? await services.stopSilentPatcher() }
+                if running != .patcher || phase != Self.stuck { phase = running == .game ? .playing : .busy(running) }
+                if running == .patcher {
+                    // A failure here only means waiting longer.
+                    let isStuck = (try? await services.stopSilentPatcher()) ?? false
+                    phase = isStuck ? Self.stuck : .busy(running)
+                }
                 try await services.pause(.seconds(2))
             }
         } catch {
@@ -525,19 +536,18 @@ struct LauncherLinks: Equatable {
         phase = .checking
         lastCheck = nil
         guard !isQuitting else { phase = .error(Self.stopped); return }
+        stoppedUpdate = false
         do {
             let result = try await follow({ try await services.update(center.patchServer, isRepair, $0) }) { (progress: PatchProgress) in
                 if progress.filesTotal > 0 || progress.dataPatches > 0 || progress.isStuck { self.phase = .updating(progress) }
             }
             refreshBackup(services)
-            let wasStopped = stoppedUpdate
-            stoppedUpdate = false
             switch result {
             case .upToDate, .updated:
                 lastCheck = services.now()
                 becomeReady()
             case .offline: phase = .patchServerSilent
-            case .failed where wasStopped: await update(services, isRepair: isRepair)
+            case .failed where stoppedUpdate: await update(services, isRepair: isRepair)
             case .failed(let reason): phase = .updateFailed(reason)
             case .blocked:
                 if await waitUntilIdle(services) { await update(services, isRepair: isRepair) }
@@ -548,7 +558,7 @@ struct LauncherLinks: Equatable {
         }
     }
 
-    /// The update that this stops then fails, and is tried again.
+    /// The update that this stops then fails, and is tried again. So is one from an earlier launch.
     func stopStuckUpdate() {
         guard case .updating(let progress) = phase, progress.isStuck, let services else { return }
         if (try? services.stopStuckPatcher()) == true { stoppedUpdate = true }

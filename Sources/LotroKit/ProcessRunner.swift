@@ -7,8 +7,10 @@ public protocol ProcessRunner: Sendable {
     /// Cancelling only stops reading; it never stops the process.
     func run(_ executable: URL, _ arguments: [String], directory: URL, log: URL) -> AsyncThrowingStream<Data, any Error>
     func startDetached(_ executable: URL, _ arguments: [String], directory: URL) throws
-    /// Asks the patchers that were already running at that time to stop. Returns whether there were any.
-    func stopPatcher(startedBefore: Date) throws -> Bool
+    /// Whether a patcher that was already running at that time writes to this log, which only one that this app started does.
+    func hasPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool
+    /// Asks such a patcher to stop. Returns whether there was one.
+    func stopPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool
     /// Command lines contain the login ticket, so they never leave this layer.
     func gameProcess() throws -> GameProcess
 }
@@ -23,8 +25,9 @@ func detectGameProcess(_ commands: [String]) -> GameProcess {
     return .none
 }
 
-/// Finds LOTRO's patcher in `ps` output (`pid etime command`), but not its self-patch helper or CrossOver's own processes.
-func patcherIDs(in list: String, startedBefore: Date, now: Date) -> [pid_t] {
+/// Finds the patcher that writes to this log in `ps` output (`pid etime command`), but not its self-patch helper or CrossOver's own processes.
+/// Holding the log open is what tells it from anyone else's patcher, and from a program that got its process ID later.
+func patcherIDs(in list: String, writingTo log: URL, startedBefore: Date, now: Date) -> [pid_t] {
     list.split(separator: "\n").compactMap { line in
         let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
         guard parts.count == 3, let id = pid_t(parts[0]), let running = secondsRunning(parts[1]) else { return nil }
@@ -32,7 +35,7 @@ func patcherIDs(in list: String, startedBefore: Date, now: Date) -> [pid_t] {
         // Other commands, such as a shell's, may mention it.
         guard command.hasPrefix(#"c:\windows\syswow64\rundll32.exe patchclient.dll,patch "#) else { return nil }
         // `ps` rounds down to a second.
-        return now.addingTimeInterval(-running - 1) <= startedBefore ? id : nil
+        return now.addingTimeInterval(-running - 1) <= startedBefore && isOpen(log, by: id) ? id : nil
     }
 }
 
@@ -42,6 +45,28 @@ func secondsRunning(_ text: Substring) -> TimeInterval? {
     guard (1...2).contains(parts.count), (2...3).contains(clock.count), !clock.contains(nil) else { return nil }
     guard let days = parts.count == 2 ? Int(parts[0]) : 0 else { return nil }
     return TimeInterval(clock.reduce(0) { $0 * 60 + $1! } + days * 86400)
+}
+
+/// Whether a running process has this file open.
+func isOpen(_ file: URL, by id: pid_t) -> Bool {
+    var wanted = stat()
+    guard stat(file.path, &wanted) == 0 else { return false }
+    let size = MemoryLayout<proc_fdinfo>.stride
+    var open = [proc_fdinfo](repeating: .init(), count: max(0, Int(proc_pidinfo(id, PROC_PIDLISTFDS, 0, nil, 0)) / size))
+    let count = max(0, Int(proc_pidinfo(id, PROC_PIDLISTFDS, 0, &open, Int32(open.count * size))) / size)
+    return open.prefix(count).contains {
+        var info = vnode_fdinfo()
+        let size = Int32(MemoryLayout<vnode_fdinfo>.size)
+        guard $0.proc_fdtype == PROX_FDTYPE_VNODE, proc_pidfdinfo(id, $0.proc_fd, PROC_PIDFDVNODEINFO, &info, size) == size else { return false }
+        return info.pvi.vi_stat.vst_ino == wanted.st_ino && info.pvi.vi_stat.vst_dev == UInt32(bitPattern: wanted.st_dev)
+    }
+}
+
+/// When this Mac last woke up, or 1970 if it hasn't slept since it started. If that can't be told, nothing counts as silent.
+public func lastWake() -> Date {
+    var time = timeval(), size = MemoryLayout<timeval>.size
+    guard sysctlbyname("kern.waketime", &time, &size, nil, 0) == 0 else { return .now }
+    return Date(timeIntervalSince1970: TimeInterval(time.tv_sec))
 }
 
 public struct SystemProcessRunner: ProcessRunner {
@@ -81,14 +106,20 @@ public struct SystemProcessRunner: ProcessRunner {
         try process.run()
     }
 
-    public func stopPatcher(startedBefore: Date) throws -> Bool {
-        let patchers = patcherIDs(in: try Self.list("pid=,etime=,command="), startedBefore: startedBefore, now: .now)
-        patchers.forEach { kill($0, SIGTERM) }
-        return !patchers.isEmpty
+    public func hasPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool {
+        try !Self.patchers(writingTo: log, startedBefore: startedBefore).isEmpty
+    }
+
+    public func stopPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool {
+        try !Self.patchers(writingTo: log, startedBefore: startedBefore).filter { kill($0, SIGTERM) == 0 }.isEmpty
     }
 
     public func gameProcess() throws -> GameProcess {
         detectGameProcess(try Self.list("command=").split(separator: "\n").map(String.init))
+    }
+
+    private static func patchers(writingTo log: URL, startedBefore: Date) throws -> [pid_t] {
+        patcherIDs(in: try list("pid=,etime=,command="), writingTo: log, startedBefore: startedBefore, now: .now)
     }
 
     private static func list(_ columns: String) throws -> String {

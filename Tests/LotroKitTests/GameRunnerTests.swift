@@ -11,7 +11,8 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
     var started: [[String]] { lock.withLock { starts } }
     func run(_ executable: URL, _ arguments: [String], directory: URL, log: URL) -> AsyncThrowingStream<Data, any Error> { .init { $0.finish() } }
     func startDetached(_ executable: URL, _ arguments: [String], directory: URL) throws { lock.withLock { starts.append(arguments) } }
-    func stopPatcher(startedBefore: Date) throws -> Bool { false }
+    func hasPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool { false }
+    func stopPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool { false }
     func gameProcess() throws -> GameProcess { lock.withLock { script.count > 1 ? script.removeFirst() : script[0] } }
 }
 

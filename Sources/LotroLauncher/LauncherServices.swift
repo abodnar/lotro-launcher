@@ -33,7 +33,8 @@ struct LauncherServices: Sendable {
     var backupState: @Sendable () throws -> BackupStore.State
     var recover: @Sendable () throws -> BackupStore.State
     var expireBackup: @Sendable () throws -> Void
-    var stopSilentPatcher: @Sendable () async throws -> Void
+    /// Returns whether a patcher from an earlier launch is stuck and can only be stopped by the person.
+    var stopSilentPatcher: @Sendable () async throws -> Bool
     /// Returns whether there was a patcher to stop.
     var stopStuckPatcher: @Sendable () throws -> Bool
 

@@ -20,10 +20,11 @@ public struct Updater: Sendable {
     private let backups: BackupStore
     private let logFolder: URL
     private let note: @Sendable (String) -> Void
+    private let lastWake: @Sendable () -> Date
     private let pause: @Sendable (Duration) async throws -> Void
 
     public init(install: GameInstall, patchServer: String, processes: any ProcessRunner, backups: BackupStore, logFolder: URL,
-                note: @escaping @Sendable (String) -> Void = { _ in },
+                note: @escaping @Sendable (String) -> Void = { _ in }, lastWake: @escaping @Sendable () -> Date = { LotroKit.lastWake() },
                 pause: @escaping @Sendable (Duration) async throws -> Void) {
         self.install = install
         self.patchServer = patchServer
@@ -31,6 +32,7 @@ public struct Updater: Sendable {
         self.backups = backups
         self.logFolder = logFolder
         self.note = note
+        self.lastWake = lastWake
         self.pause = pause
     }
 
@@ -49,20 +51,28 @@ public struct Updater: Sendable {
     }
 
     /// Clears away a patcher from an earlier launch that's still waiting for the patch server. One that's further along is left to finish.
-    public func stopSilentPatcher() async throws {
+    /// Returns whether that one seems stuck, so that the person can be asked.
+    public func stopSilentPatcher() async throws -> Bool {
         try await exclusively {
-            guard try stopIfSilent() else { return }
+            guard try stopIfSilent() else { return try leftoverIsStuck() }
             repeat { try await pause(.seconds(1)) } while try stopIfSilent()
-            guard try processes.gameProcess() == .none, try backups.current().activity == .updating else { return }
+            guard try processes.gameProcess() == .none, try backups.current().activity == .updating else { return false }
             try backups.record(quiet()?.stage.mayHaveChangedFiles == true ? .failed : .neverConnected)
+            return false
         }
     }
 
+    /// Without a record of its update, the next one would back up a half-changed game, so there's nothing to offer.
+    private func leftoverIsStuck() throws -> Bool {
+        guard let quiet = quiet(), quiet.isStuck, try backups.current().activity != .idle else { return false }
+        return try processes.hasPatcher(writingTo: log, startedBefore: quiet.since)
+    }
+
     /// Stops a patcher that has been silent for a long time while changing the game. Ask the person first.
-    /// It works beside the update it belongs to, which then fails.
+    /// It works beside the update it belongs to, which then fails. After an earlier launch, `recover()` marks that as unfinished.
     public func stopStuckPatcher() throws -> Bool {
         guard let quiet = quiet(), quiet.isStuck else { return false }
-        guard try processes.stopPatcher(startedBefore: quiet.since) else { return false }
+        guard try processes.stopPatcher(writingTo: log, startedBefore: quiet.since) else { return false }
         note("Stopped the patcher because the person asked. It had been silent for \(Int(quiet.duration)) s.")
         return true
     }
@@ -190,10 +200,10 @@ public struct Updater: Sendable {
             var stopped = false
             while (try? await pause(.seconds(1))) != nil, !Task.isCancelled {
                 if (try? stopIfSilent()) == true { stopped = true }
-                guard quiet()?.isStuck == true else { continue }
+                let isStuck = quiet()?.isStuck == true
                 latest.withLock {
-                    guard !$0.isStuck else { return }
-                    $0.isStuck = true
+                    guard $0.isStuck != isStuck else { return }
+                    $0.isStuck = isStuck
                     onProgress($0)
                 }
             }
@@ -229,7 +239,7 @@ public struct Updater: Sendable {
 
     private func stopIfSilent() throws -> Bool {
         guard let quiet = quiet(), let patience = quiet.stage.patience, quiet.duration >= patience else { return false }
-        guard try processes.stopPatcher(startedBefore: quiet.since) else { return false }
+        guard try processes.stopPatcher(writingTo: log, startedBefore: quiet.since) else { return false }
         note("Stopped the patcher, which had been silent for \(Int(quiet.duration)) s: \(quiet.stage.activity)")
         return true
     }
@@ -250,12 +260,13 @@ public struct Updater: Sendable {
         // The time is read last, so anything printed in between ends the silence.
         guard let output = try? Data(contentsOf: log),
               let since = try? FileManager.default.attributesOfItem(atPath: log.path)[.modificationDate] as? Date else { return nil }
-        return Quiet(stage: PatchStage(String(decoding: output, as: UTF8.self)), since: since)
+        return Quiet(stage: PatchStage(String(decoding: output, as: UTF8.self)), since: since, lastWake: lastWake())
     }
 
     private struct Quiet {
-        let stage: PatchStage, since: Date
-        var duration: TimeInterval { Date.now.timeIntervalSince(since) }
+        let stage: PatchStage, since: Date, lastWake: Date
+        /// Nothing can happen while the Mac sleeps, so that doesn't count.
+        var duration: TimeInterval { Date.now.timeIntervalSince(max(since, lastWake)) }
         var isStuck: Bool { stage.patience == nil && duration >= Updater.stuckAfter }
     }
 }

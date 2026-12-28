@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import LotroKit
 
@@ -14,6 +15,8 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
     private let hold: Duration
     private let age: TimeInterval
     private var failingCheck: Int?
+    /// Whether the patcher that's running was started by something else.
+    private let isForeign: Bool
 
     /// These stand for patchers that have said nothing more for a while. They run until they're stopped.
     static let silent = "Connecting to patch.lotro.com:6015\r\n"
@@ -33,12 +36,13 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
     }
 
     /// A `nil` output means the patcher couldn't be started.
-    init(_ outputs: [String?], processes: [GameProcess] = [.none], hold: Duration = .zero, age: TimeInterval = 60, failingCheck: Int? = nil, onRun: @escaping @Sendable (Int) -> Void = { _ in }) {
+    init(_ outputs: [String?], processes: [GameProcess] = [.none], hold: Duration = .zero, age: TimeInterval = 60, failingCheck: Int? = nil, isForeign: Bool = false, onRun: @escaping @Sendable (Int) -> Void = { _ in }) {
         self.outputs = outputs
         self.processes = processes
         self.hold = hold
         self.age = age
         self.failingCheck = failingCheck
+        self.isForeign = isForeign
         self.onRun = onRun
     }
 
@@ -67,10 +71,12 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
     }
 
     func startDetached(_ executable: URL, _ arguments: [String], directory: URL) throws {}
-    func stopPatcher(startedBefore: Date) throws -> Bool {
+    /// Without a run of its own, it stands for one patcher left over from an earlier launch.
+    private var hasOwn: Bool { !isForeign && (stuck != nil || (calls.isEmpty && stops == 0)) }
+    func hasPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool { lock.withLock { hasOwn } }
+    func stopPatcher(writingTo log: URL, startedBefore: Date) throws -> Bool {
         lock.withLock {
-            // Without a run of its own, it stands for one patcher left over from an earlier launch.
-            guard stuck != nil || (calls.isEmpty && stops == 0) else { return false }
+            guard hasOwn else { return false }
             stops += 1
             stuck?.finish()
             stuck = nil
@@ -103,9 +109,9 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         try folder.write("v1", to: "Game/data")
     }
 
-    func updater(_ patcher: FakePatcher) -> Updater {
+    func updater(_ patcher: FakePatcher, lastWake: @autoclosure @escaping @Sendable () -> Date = .distantPast) -> Updater {
         Updater(install: GameInstall(wine: URL(filePath: "/wine"), bottleName: "LOTRO", gameFolder: game), patchServer: "patch.lotro.com:6015",
-                processes: patcher, backups: backups, logFolder: folder.url.appending(path: "Logs")) { _ in try await Task.sleep(for: .milliseconds(1)) }
+                processes: patcher, backups: backups, logFolder: folder.url.appending(path: "Logs"), lastWake: lastWake) { _ in try await Task.sleep(for: .milliseconds(1)) }
     }
 
     @Test func runsThePatcherAsTested() async throws {
@@ -314,7 +320,7 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         try backups.begin(now: .now)
         try FakePatcher.write(FakePatcher.silent, to: log, age: 60)
         let patcher = FakePatcher([]), updater = updater(patcher)
-        try await updater.stopSilentPatcher()
+        #expect(try await !updater.stopSilentPatcher())
         #expect(patcher.stopCount > 0)
         #expect(try updater.recover() == .init())
     }
@@ -323,7 +329,7 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         try backups.begin(now: .now)
         try backups.record(.selfPatch)
         try FakePatcher.write(FakePatcher.silent, to: log, age: 60)
-        try await updater(FakePatcher([])).stopSilentPatcher()
+        #expect(try await !updater(FakePatcher([])).stopSilentPatcher())
         #expect(try backups.current().activity == .damaged)
         #expect(try good(backups.current().pending) == "v1")
     }
@@ -338,7 +344,7 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         try backups.begin(now: .now)
         try FakePatcher.write(FakePatcher.silent + output, to: log, age: age)
         let patcher = FakePatcher([])
-        try await updater(patcher).stopSilentPatcher()
+        #expect(try await updater(patcher).stopSilentPatcher() == (age >= 120))
         #expect(patcher.stopCount == 0)
         #expect(try backups.current().activity == .updating)
     }
@@ -373,7 +379,7 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
     @Test func aStuckDataCheckFromAnEarlierLaunchIsUnfinished() async throws {
         try backups.begin(now: .now)
         try FakePatcher.write(FakePatcher.disconnectedLater, to: log, age: 60)
-        try await updater(FakePatcher([])).stopSilentPatcher()
+        #expect(try await !updater(FakePatcher([])).stopSilentPatcher())
         #expect(try backups.current().activity == .damaged && backups.current().pending != nil)
     }
 
@@ -400,6 +406,94 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         #expect(patcher.stopCount == 0)
     }
 
+    // MARK: A stuck patcher from an earlier launch
+
+    func leaveStuck(age: TimeInterval = 130) throws {
+        try backups.begin(now: .now)
+        try folder.write("half", to: "Game/data")
+        try FakePatcher.write(FakePatcher.silentDownload, to: log, age: age)
+    }
+
+    @Test func aStuckPatcherFromAnEarlierLaunchIsStoppedOnlyWhenAsked() async throws {
+        try leaveStuck()
+        let patcher = FakePatcher([Self.changes]), updater = updater(patcher), before = try backups.current()
+        for _ in 0..<3 { #expect(try await updater.stopSilentPatcher()) }
+        // Quitting now changes nothing for the next launch.
+        #expect(try patcher.stopCount == 0 && backups.current() == before)
+        #expect(try updater.stopStuckPatcher())
+        #expect(try updater.recover().activity == .damaged)
+        #expect(try await updater.update { _ in } == .updated)
+        #expect(try good(backups.current().kept) == "v1")
+    }
+
+    @Test func aPatcherThatMovesAgainIsLeftAlone() async throws {
+        try leaveStuck()
+        let patcher = FakePatcher([]), updater = updater(patcher)
+        #expect(try await updater.stopSilentPatcher())
+        try FakePatcher.write(FakePatcher.silentDownload + "Downloading client_map_1.dat-2..", to: log, age: 0)
+        #expect(try await !updater.stopSilentPatcher())
+        #expect(try !updater.stopStuckPatcher())
+        #expect(patcher.stopCount == 0)
+    }
+
+    @Test func aPatcherThatEndedByItselfIsNotStopped() async throws {
+        try leaveStuck()
+        let patcher = FakePatcher([]), updater = updater(patcher)
+        #expect(try updater.stopStuckPatcher())
+        #expect(try !updater.stopStuckPatcher())
+        #expect(try await !updater.stopSilentPatcher())
+        #expect(patcher.stopCount == 1)
+    }
+
+    @Test(arguments: [FakePatcher.silentDownload, FakePatcher.silent]) func anotherProgramsPatcherIsLeftAlone(output: String) async throws {
+        try backups.begin(now: .now)
+        try FakePatcher.write(output, to: log, age: 600)
+        let patcher = FakePatcher([], isForeign: true), updater = updater(patcher)
+        #expect(try await !updater.stopSilentPatcher())
+        #expect(try !updater.stopStuckPatcher())
+        #expect(patcher.stopCount == 0)
+    }
+
+    /// Its own app is still looking after it.
+    @Test func thePatcherOfAnotherCopyOfTheAppIsLeftAlone() async throws {
+        try leaveStuck()
+        let lock = try backups.lock()
+        await #expect(throws: BackupError.busy) { try await updater(FakePatcher([])).stopSilentPatcher() }
+        withExtendedLifetime(lock) {}
+    }
+
+    /// The next update would back up the half-changed game.
+    @Test func aPatcherWithoutARecordedUpdateIsLeftAlone() async throws {
+        try FakePatcher.write(FakePatcher.silentDownload, to: log, age: 600)
+        #expect(try await !updater(FakePatcher([])).stopSilentPatcher())
+    }
+
+    @Test func sleepIsNotSilence() async throws {
+        try leaveStuck(age: 3600)
+        let patcher = FakePatcher([])
+        #expect(try await !updater(patcher, lastWake: .now.addingTimeInterval(-60)).stopSilentPatcher())
+        #expect(try !updater(patcher, lastWake: .now.addingTimeInterval(-60)).stopStuckPatcher())
+        #expect(try await updater(patcher, lastWake: .now.addingTimeInterval(-130)).stopSilentPatcher())
+        try FakePatcher.write(FakePatcher.silent, to: log, age: 3600)
+        #expect(try await !updater(patcher, lastWake: .now.addingTimeInterval(-10)).stopSilentPatcher())
+        #expect(patcher.stopCount == 0)
+    }
+
+    /// Otherwise the button would stay, but do nothing.
+    @Test func theButtonGoesAwayAfterSleep() async throws {
+        let wake = Mutex(Date.distantPast)
+        let patcher = FakePatcher([FakePatcher.silentDownload], age: 130), updater = updater(patcher, lastWake: wake.withLock { $0 })
+        let (seen, continuation) = AsyncStream.makeStream(of: PatchProgress.self)
+        let update = Task { try await updater.update { continuation.yield($0) } }
+        // As above, only what comes after its output counts.
+        for await progress in seen where progress.isStuck && progress.dataPatches == 9 { break }
+        wake.withLock { $0 = .now }
+        for await progress in seen where !progress.isStuck { break }
+        wake.withLock { $0 = .distantPast }
+        #expect(try updater.stopStuckPatcher())
+        _ = try await update.value
+    }
+
     func keptRuns() throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: folder.url.appending(path: "Logs/Patcher Runs").path).sorted().map { String($0.split(separator: " ").last!) }
     }
@@ -423,19 +517,58 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         #expect(try keptRuns() == ["unfinished.log", "ok.log"])
     }
 
-    @Test func onlyThePatcherThatWroteTheLogIsStopped() {
-        let list = """
-          10       02:00 /bin/perl wine --bottle LOTRO --cx-app C:\\windows\\syswow64\\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015
-          11       02:00 /lib/winewrapper.exe --run -- C:\\windows\\syswow64\\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015
-          12       01:58 C:\\windows\\syswow64\\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015
-          13       00:20 C:\\windows\\syswow64\\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015
-          14  1-00:00:00 C:\\windows\\syswow64\\rundll32.exe SelfPatch.dll,SelfPatch
-          16       05:00 /bin/zsh -c ps | grep rundll32.exe patchclient.dll,Patch
-          15       05:00 C:\\LOTRO\\x64\\lotroclient64.exe
-        """
-        let now = Date.now
-        #expect(patcherIDs(in: list, startedBefore: now.addingTimeInterval(-60), now: now) == [12])
-        #expect(patcherIDs(in: list, startedBefore: now.addingTimeInterval(-3600), now: now) == [])
+    @Test func onlyThePatcherThatWroteTheLogIsStopped() throws {
+        let other = folder.url.appending(path: "other.log")
+        let ours = try writer(to: log), theirs = try writer(to: other)
+        defer { [ours, theirs].forEach { $0.terminate() } }
+        let own = ours.processIdentifier, foreign = theirs.processIdentifier
+        func list(_ id: pid_t, _ command: String, running: String = "01:58") -> String { "  \(id)       \(running) \(command)\n" }
+        let patcher = #"C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015"#, now = Date.now
+        func found(_ list: String, before seconds: TimeInterval = 60) -> [pid_t] {
+            patcherIDs(in: list, writingTo: log, startedBefore: now.addingTimeInterval(-seconds), now: now)
+        }
+        #expect(found(list(foreign, patcher) + list(own, patcher)) == [own])
+        #expect(found(list(own, patcher), before: 3600) == [])
+        #expect(found(list(own, patcher, running: "00:20")) == [])
+        for command in [
+            #"/bin/perl wine --bottle LOTRO --cx-app C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015"#,
+            #"/lib/winewrapper.exe --run -- C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015"#,
+            #"C:\windows\syswow64\rundll32.exe SelfPatch.dll,SelfPatch"#,
+            "/bin/zsh -c ps | grep rundll32.exe patchclient.dll,Patch",
+            #"C:\LOTRO\x64\lotroclient64.exe"#,
+        ] { #expect(found(list(own, command)) == [], "\(command)") }
         #expect(secondsRunning("1-02:03:04") == 93784)
+    }
+
+    /// The next run's log has the same name, but isn't the same file.
+    @Test func onlyTheVeryFileCountsAsOpen() throws {
+        let process = try writer(to: log)
+        defer { process.terminate() }
+        #expect(isOpen(log, by: process.processIdentifier))
+        try FileManager.default.moveItem(at: log, to: folder.url.appending(path: "old.log"))
+        #expect(!isOpen(log, by: process.processIdentifier))
+        try Data().write(to: log)
+        #expect(!isOpen(log, by: process.processIdentifier))
+        process.terminate()
+        process.waitUntilExit()
+        #expect(!isOpen(folder.url.appending(path: "old.log"), by: process.processIdentifier))
+    }
+
+    @Test func knowsWhenTheMacWoke() {
+        #expect(lastWake() < .now.addingTimeInterval(-1))
+        let slept = ProcessInfo.processInfo.systemUptime + 60 < Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
+        if slept { #expect(lastWake() > Date(timeIntervalSince1970: 0)) }
+    }
+
+    /// A harmless process that holds a file open as the patcher holds its log.
+    func writer(to file: URL) throws -> Process {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: file)
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sleep")
+        process.arguments = ["30"]
+        process.standardOutput = try FileHandle(forWritingTo: file)
+        try process.run()
+        return process
     }
 }
