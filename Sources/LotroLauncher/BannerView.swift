@@ -20,17 +20,21 @@ struct BannerView: View {
                     .overlay { Image(decorative: image, scale: 1).resizable().scaledToFill().padding(-40).blur(radius: 26).brightness(-0.18) }
                     .clipped()
                     .accessibilityHidden(true)
-                Button { if let target { openURL(target) } } label: {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
-                        .frame(width: 264)
-                        .clipShape(.rect(cornerRadius: 9))
-                        .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+                let picture = Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 264)
+                    .clipShape(.rect(cornerRadius: 9))
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+                Group {
+                    if let target {
+                        Button { openURL(target) } label: { picture }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("LOTRO promotion")
+                            .accessibilityHint("Opens in your browser")
+                    } else {
+                        picture
+                    }
                 }
-                .buttonStyle(.plain)
                 .padding(.top, 62)
-                .allowsHitTesting(target != nil)
-                .accessibilityLabel("LOTRO promotion")
-                .accessibilityHint("Opens in your browser")
             }
         }
         .clipped()

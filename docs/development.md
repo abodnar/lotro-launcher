@@ -41,6 +41,15 @@ To draw the window in German:
 SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 ```
 
+## What VoiceOver says
+
+- `Status` holds the words at the bottom of the window. `Announcement` decides which changes of it VoiceOver says by itself, in the same words.
+- Problems interrupt what VoiceOver is saying. Everything else waits for its turn.
+- States that the model only passes through aren't said, such as being ready just before the game starts.
+- In a queue, VoiceOver says the first place, then the next one each time about half of the line is gone.
+- Other apps' developers report that VoiceOver ignores announcements from an app that isn't in front. Apple's documentation doesn't say.
+- `AccessibilityTests` reads the window the way VoiceOver does, but can't tell how it sounds.
+
 ## How updating behaves
 
 - If the patch server doesn't answer, or goes away during a check, the app stops the patcher and tries once more. It waits 30 seconds, or 2 minutes for a check that's still connected.

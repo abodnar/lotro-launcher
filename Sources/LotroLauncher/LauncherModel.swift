@@ -79,6 +79,11 @@ struct LauncherLinks: Equatable {
 
     struct SignInPrompt: Equatable { let message: Message?, isChecking: Bool }
 
+    struct Outage: Equatable {
+        let title: Message, advice: Message?
+        var line: Message { advice.map { "\(title). \($0)" } ?? "\(title)." }
+    }
+
     private(set) var phase = Phase.checking {
         didSet {
             guard phase != oldValue else { return }
@@ -123,10 +128,15 @@ struct LauncherLinks: Equatable {
     private var willTell: Bool { awaitedWorld != nil && !notificationsAreOff }
 
     /// What's down, if anything, and what the person can expect.
-    var outage: (title: Message, advice: Message?)? {
+    var outage: Outage? {
         guard let name = serversAreDown ? "LOTRO" : selectedWorld.flatMap({ availability[$0.id] == false ? $0.id : nil }) else { return nil }
         let advice: Message? = willTell ? "You'll be told when it's back." : awaitedWorld != nil ? "Notifications are off in System Settings." : nil
-        return ("\(name) is down", advice)
+        return Outage(title: "\(name) is down", advice: advice)
+    }
+    var status: Status {
+        // Only a check leaves room for a problem from signing in early.
+        Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: selectedWorld?.id, outage: outage,
+               serversAreDown: serversAreDown, willTell: willTell, gameLanguage: settings.gameLanguage)
     }
     private(set) var news: [NewsItem] = []
     private(set) var links = LauncherLinks()
@@ -1012,7 +1022,7 @@ struct LauncherLinks: Equatable {
 
     private static func unavailable(_ world: World) -> Message { "\(world.id) isn't available right now." }
 
-    static func name(of process: GameProcess) -> Message {
+    nonisolated static func name(of process: GameProcess) -> Message {
         switch process {
         case .none: "Nothing"
         case .game: "The game"

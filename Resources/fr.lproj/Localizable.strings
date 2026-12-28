@@ -68,6 +68,10 @@
 "LOTRO promotion" = "Promotion LOTRO";
 "Opens in your browser" = "S’ouvre dans votre navigateur";
 
+/* Only VoiceOver says these */
+"Ready to play." = "Prêt à jouer.";
+"Choose which subscription to play with." = "Choisissez l’abonnement avec lequel jouer.";
+
 /* After “LOTRO Launcher wants to”, in the question for the fingerprint. German: Die App „LOTRO Launcher“ möchte … French: « LOTRO Launcher » souhaite… */
 "sign in to LOTRO" = "vous connecter à LOTRO";
 

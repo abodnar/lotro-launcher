@@ -15,6 +15,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Plays in English, German or French
 - Speaks English, German or French itself, whichever your Mac uses. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
+- Has VoiceOver say when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
 
 This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
 
@@ -68,7 +69,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Nor has the game been played in German or French from here, though changing the language was tested on copies of the game. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Nor has the game been played in German or French from here, though changing the language was tested on copies of the game. Updates and server failures were tested with LOTRO's real patcher on copies of the game. What VoiceOver is given to say was tested, but nobody has listened to it yet.
 
 ## If something goes wrong
 

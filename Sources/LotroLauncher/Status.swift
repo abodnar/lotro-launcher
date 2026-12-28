@@ -1,0 +1,50 @@
+import LotroKit
+
+/// Everything that decides what the bottom of the window says, at one moment.
+struct Status: Equatable {
+    var phase: LauncherModel.Phase
+    var early = LauncherModel.Early.idle
+    /// Why signing in during a check didn't work.
+    var problem: Message?
+    var world: String?
+    var outage: LauncherModel.Outage?
+    var serversAreDown = false, willTell = false
+    var gameLanguage = GameLanguage.english
+
+    /// The same words for the eye and for VoiceOver.
+    var words: (title: Message, detail: Message?) {
+        switch phase {
+        case .missing(.crossOverMissing): ("CrossOver wasn't found", "LOTRO is a Windows game and needs CrossOver to run.")
+        case .missing(.bottleMissing): ("The LOTRO bottle wasn't found", "Choose the CrossOver bottle that has the game in it.")
+        case .missing(.gameMissing): ("LOTRO isn't in this bottle", "Install the game there with CrossOver, or choose another bottle.")
+        case .checking:
+            switch early {
+            case .idle: ("Checking for updates…", nil)
+            case .signingIn: ("Signing in…", nil)
+            case .waiting: ("Checking for updates. LOTRO starts when that's done.", nil)
+            }
+        case .updateAvailable: ("An update is ready", "Install it to play.")
+        case .updating(let progress) where progress.isStuck:
+            ("The update seems stuck", "Nothing has happened for 2 minutes. You can keep waiting, or stop it and try again. Your backup is kept.")
+        case .updating: ("Updating LOTRO", nil)
+        case .updateFailed(let reason): ("The update didn't finish", reason)
+        case .restoring: ("Restoring the backup…", nil)
+        case .needsSignIn(let message): ("Sign in to play.", message)
+        case .ready: ("Ready to play.", nil)
+        case .signingIn: ("Signing in…", nil)
+        case .chooseSubscription: ("Choose which subscription to play with.", nil)
+        case .queued(let position): (world.map { "Waiting for \($0)" } ?? "Waiting for the world", "Place in line: \(position)")
+        case .starting: ("Starting LOTRO…", nil)
+        case .playing: ("LOTRO is running", "Have fun.")
+        case .downloadingLanguage(let language, _, _): ("Downloading \(language)", nil)
+        case .languageFailed(let language, let reason): ("\(language) wasn't added", "\(reason) The game is still in \(gameLanguage).")
+        case .busy(let process): ("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…", nil)
+        case .offline where serversAreDown: (outage?.title ?? "", outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.")
+        case .offline: ("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.")
+        case .patchServerSilent: ("LOTRO's patch server isn't answering", outage?.line ?? "The game wasn't changed. Try again in a few minutes.")
+        case .error(let reason): ("Something went wrong", reason)
+        }
+    }
+
+    var sentence: Message { words.detail.map { "\(words.title). \($0)" } ?? words.title }
+}

@@ -20,11 +20,13 @@ import SwiftUI
         return LauncherModel(services: LauncherServices.live, locate: { () throws(LocateError) in try locateGame(settings) },
                              credentials: EnclaveCredentialStore.live, settings: settings, log: .live, quit: { NSApp.terminate(nil) })
     }()
+    private var speaker: StatusSpeaker?
     /// Runs while quitting waits for a check to finish.
     private var quitTimer: Task<Void, Never>?
     private static let longestQuietWait = Duration.seconds(20)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        speaker = StatusSpeaker(model: model) { $0.post() }
         // Not tied to the window, so closing it can't cut anything short.
         Task { await model.open() }
         Task { await model.watchWorlds() }
