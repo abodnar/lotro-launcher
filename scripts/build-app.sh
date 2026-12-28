@@ -55,6 +55,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <dict>
       <key>installer.lotro.com</key>
       <dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+      <!-- The certificate of SSG's test server has expired. This key is the only one that lets the app decide about it itself, which TestServerCertificate.swift does.
+           The app never asks this server without encryption, although the key's name says that it could. -->
+      <key>gls-bullroarer.lotro.com</key>
+      <dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
     </dict>
   </dict>
 </dict>

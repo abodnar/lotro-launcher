@@ -6,6 +6,19 @@ public protocol HTTP: Sendable {
 
 /// Never follows a redirect of a POST, so a password or ticket can't be sent on. Others stay on SSG's servers, over HTTPS.
 final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+    /// Set only for what's sent to SSG's test server.
+    private let exception: TestServerCertificate?
+    init(exception: TestServerCertificate? = nil) { self.exception = exception }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let exception, exception.covers(challenge.protectionSpace.host), challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else { return (.performDefaultHandling, nil) }
+        // A certificate that's in order takes the usual way.
+        if SecTrustEvaluateWithError(trust, nil) { return (.performDefaultHandling, nil) }
+        guard let accepted = await exception.accepted(trust) else { return (.cancelAuthenticationChallenge, nil) }
+        return (.useCredential, URLCredential(trust: accepted))
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
         guard task.originalRequest?.httpMethod != "POST", let url = request.url.flatMap({ try? secured($0) }) else { return nil }
         var request = request
@@ -17,19 +30,29 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
 public struct URLSessionHTTP: HTTP {
     private let session: URLSession
 
-    public init() {
+    public init() { self.init(exception: nil) }
+
+    /// For SSG's test server, whose certificate has expired. Any other server is checked as usual.
+    public static var testServer: URLSessionHTTP { URLSessionHTTP(exception: TestServerCertificate()) }
+
+    init(exception: TestServerCertificate?) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
-        session = URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: RedirectGuard(exception: exception), delegateQueue: nil)
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (data, response)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            return (data, response)
+        } catch let error as URLError where error.code == .cancelled && !Task.isCancelled {
+            // Nobody cancelled it. That's what `URLSession` says about a certificate that was refused here.
+            throw URLError(.serverCertificateUntrusted)
+        }
     }
 }
 
@@ -86,12 +109,16 @@ public struct ServerError: Error, Equatable {
 
 public struct ServerClient: Sendable {
     static let datacenterService = URL(string: "https://gls.lotro.com/GLS.DataCenterServer/Service.asmx")!
-    private let http: any HTTP
+    static let testService = URL(string: "https://\(TestServerCertificate.host)/GLS.DataCenterServer/Service.asmx")!
+    private let http: any HTTP, service: URL
 
-    public init(http: any HTTP) { self.http = http }
+    public init(http: any HTTP) { (self.http, service) = (http, Self.datacenterService) }
+
+    /// Asks SSG's test server, Bullroarer, for its own list. It takes `URLSessionHTTP.testServer` to get an answer.
+    public init(testServer http: any HTTP) { (self.http, service) = (http, Self.testService) }
 
     public func datacenter() async throws -> Datacenter {
-        let request = soapRequest(to: Self.datacenterService, action: "GetDatacenters", fields: [("game", "LOTRO")])
+        let request = soapRequest(to: service, action: "GetDatacenters", fields: [("game", "LOTRO")])
         let root = try XML.parse(try await fetch(request))
         guard let center = root.all("Datacenter").first(where: { $0.text("Name") == "LOTRO" }) ?? root.all("Datacenter").first,
               let auth = center.text("AuthServer").flatMap(URL.init(string:)),

@@ -335,6 +335,62 @@ func repairClone(_ name: String, originals: URL?) async throws {
     print("Patcher left running:", try processes.gameProcess())
 }
 
+/// Sets up Bullroarer as the app does, with its real servers, download and patcher, then deletes all of it. Nobody signs in, and the game isn't started.
+/// The folder is beside the app's own, because it has to be on the same disk as the game. It's always deleted, also after Control-C, or by the next run.
+func bullroarer() async throws {
+    let install = try findGame(), processes = SystemProcessRunner(), files = FileManager.default, clock = ContinuousClock()
+    let work = URL.applicationSupportDirectory.appending(path: "LOTRO Launcher Bullroarer Test")
+    func waitForPatcher() async throws {
+        if try processes.gameProcess() == .patcher { print("Waiting for the patcher to finish…") }
+        while try processes.gameProcess() == .patcher { await Task.detached { try? await Task.sleep(for: .seconds(1)) }.value }
+    }
+    guard try processes.gameProcess() == .none else { throw ProbeError(description: "Close the game and the official launcher first.") }
+    if (try? files.attributesOfItem(atPath: work.path)) != nil { try files.removeItem(at: work); print("Deleted what an earlier run left behind.") }
+    let before = try listing(install.gameFolder), space = try freeSpace(on: install.gameFolder)
+    let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }, note: @Sendable (String) -> Void = { print("  [log]", $0) }
+    let client = ServerClient(testServer: URLSessionHTTP.testServer), center = try await client.datacenter(), config = try await client.config(at: center.configURL)
+    print("Worlds:", center.worlds.map(\.id), "version:", config["Game.Version"] ?? "?", "open:", try await client.status(of: center.worlds[0]) != nil)
+    let own = BullroarerFiles(normal: install, normalBackups: BackupStore(gameFolder: install.gameFolder, storage: work.appending(path: "Backups"), note: note), storage: work,
+                              server: URLSessionDownloader(), processes: processes, logFolder: work.appending(path: "Logs"), freeSpace: { try freeSpace(on: work) }, note: note, pause: pause)
+
+    @Sendable func run() async throws {
+        func timed<T>(_ step: String, _ work: () async throws -> T) async rethrows -> T {
+            let start = clock.now, result = try await work()
+            print("\(step):", result, "after", (clock.now - start).formatted(.units(allowed: [.minutes, .seconds])))
+            return result
+        }
+        guard let plan = try await own.plan(config) else { throw ProbeError(description: "There's nothing to download.") }
+        print("To download: \(plan.downloadSize) bytes. Free space needed: \(plan.spaceNeeded) bytes. The game would start as", try own.install.windowsPath("x64/lotroclient64.exe"))
+        let last = Mutex(0)
+        try await timed("Downloaded and put in") {
+            try await own.install(plan, config) { done in
+                let percent = done * 100 / max(plan.fullSize, 1)
+                if last.withLock({ let isNew = percent > $0; $0 = max($0, percent); return isNew }) { print("  \(percent) %") }
+            }
+        }
+        guard case .updated = try await timed("Update", { try await own.update(center.patchServer) { _ in } }) else { throw ProbeError(description: "The update should have changed something.") }
+        print("Missing:", await own.missing(config))
+        try own.finish()
+        _ = try await timed("Second run") { try await own.update(center.patchServer) { _ in } }
+        print("Missing:", await own.missing(config), "- to download now:", try await own.plan(config)?.downloadSize ?? 0, "- state:", try own.state())
+        print("Size as the app says it: \(own.size()) bytes")
+        try await timed("Deleted") { try own.delete() }
+        print("Anything left:", own.exists)
+    }
+
+    let task = Task { try await run() }
+    signal(SIGINT, SIG_IGN)
+    let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+    interrupt.setEventHandler { print("Stopping. The files are deleted first."); task.cancel() }
+    interrupt.resume()
+    let result = await task.result
+    // Deleting the folder under a patcher would only make it write new files.
+    try await waitForPatcher()
+    if files.fileExists(atPath: work.path) { try files.removeItem(at: work) }
+    print("Test folder gone:", !files.fileExists(atPath: work.path), "- normal game unchanged:", try listing(install.gameFolder) == before, "- free space changed by:", try freeSpace(on: install.gameFolder) - space)
+    try result.get()
+}
+
 /// Reads the data files in a folder, or else the installed game's, and changes nothing.
 func checkFiles(in folder: URL?) async throws {
     let folder = try folder ?? findGame().gameFolder, processes = SystemProcessRunner(), clock = ContinuousClock(), start = clock.now
@@ -423,10 +479,17 @@ do {
     case "repair-clone":
         guard let name = CommandLine.arguments.dropFirst(2).first, name.wholeMatch(of: /client_\w+\.datx?/) != nil else { throw ProbeError(description: "Name a data file, such as client_cell_6.dat.") }
         try await repairClone(name, originals: CommandLine.arguments.dropFirst(3).first.map { URL(filePath: $0) })
+    case "bullroarer": try await bullroarer()
+    case "test-server":
+        // Only public information, and nobody signs in.
+        let address = URL(string: "https://GLS-bullroarer.lotro.com/launcher/br_lotro/lotrolauncher.server.config.xml")!
+        for (name, http) in [("With the usual rules", URLSessionHTTP()), ("With the exception", .testServer), ("Once more", .testServer)] {
+            do { print("\(name):", try await http.send(URLRequest(url: address)).1.statusCode) } catch { print("\(name): refused,", (error as NSError).domain, (error as NSError).code) }
+        }
     case "check-files": try await checkFiles(in: CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) })
     case "detect":
         while true { print(try SystemProcessRunner().gameProcess()); try await Task.sleep(for: .seconds(1)) }
-    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | repair-clone <file> [folder] | check-files [folder] | loading-screens | times | touchid | detect")
+    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | repair-clone <file> [folder] | check-files [folder] | bullroarer | test-server | loading-screens | times | touchid | detect")
     }
 } catch LoginError.rejected {
     // The server's message could repeat the username.

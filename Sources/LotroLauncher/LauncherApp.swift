@@ -30,16 +30,23 @@ import SwiftUI
         // Not tied to the window, so closing it can't cut anything short.
         Task { await model.open() }
         Task { await model.watchWorlds() }
+        Task { await model.watchBullroarer() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { await model.becameActive() }
+        Task { await model.lookAtBullroarer(ifOlderThan: 60) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// The patcher must never be cut short. A check takes seconds, so it finishes out of sight. An update, or a slow check, asks first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.isBullroarer, model.phase == .playing {
+            showMainWindow()
+            return ask("Bullroarer is still running.", "Your normal game settings can only be put back when it's done. If you quit now, the launcher does that the next time you open it. Until then, don't start LOTRO any other way.",
+                       confirm: "Stay Open", cancel: "Quit Anyway") ? .terminateCancel : .terminateNow
+        }
         guard model.phase.usesGameFiles else { return .terminateNow }
         if case .updating = model.phase {
             // Quitting may have been asked for by closing the window.
@@ -70,7 +77,8 @@ import SwiftUI
     }
 
     private func confirmQuitting() -> Bool {
-        !ask("LOTRO is still being updated.", "Quitting now can leave the game damaged. The backup made before this update is kept.",
+        !ask(model.isBullroarer ? "Bullroarer is still being updated." : "LOTRO is still being updated.",
+             model.isBullroarer ? "Quitting now can damage its files, so that they have to be downloaded again. Your normal game isn't affected." : "Quitting now can leave the game damaged. The backup made before this update is kept.",
              confirm: "Keep Updating", cancel: "Quit Anyway")
     }
 }
@@ -93,7 +101,9 @@ struct LauncherCommands: Commands {
         CommandMenu("Game") {
             Button("Check Game Files…") { Task { await model.checkFiles() } }.disabled(!model.canCheckFiles)
             Button("Restore Backup…") { restoreBackup(model) }.disabled(!model.hasBackup || !model.phase.isSettled)
-            Button("Open Official Launcher") { Task { await model.openOfficialLauncher() } }.disabled(!model.phase.isSettled)
+            // Only while there's something to delete, which most people never have.
+            if model.bullroarer.hasFiles { Button("Delete Bullroarer's Files…") { deleteBullroarer(model) }.disabled(!model.canDeleteBullroarer) }
+            Button("Open Official Launcher") { Task { await model.openOfficialLauncher() } }.disabled(!model.phase.isSettled || model.isBullroarer)
             Divider()
             SignOutButton(model: model)
         }
@@ -128,6 +138,60 @@ struct LauncherCommands: Commands {
     guard ask("Restore the game from before its last update?",
               "The current game files are replaced. You'll need to update again before you can play.", confirm: "Restore", cancel: "Cancel") else { return }
     Task { await model.restoreBackup() }
+}
+
+@MainActor func deleteBullroarer(_ model: LauncherModel) {
+    if deletionQuestion(model.bullroarerSize()).runModal() == .alertFirstButtonReturn { delete(model) }
+}
+
+@MainActor func deletionQuestion(_ size: Int) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = Message("Delete Bullroarer's files (\(bytes: size))?").shown
+    alert.informativeText = Message("Your normal game isn't affected. To play on Bullroarer again, you'd have to download them again.").shown
+    alert.addButton(withTitle: Message("Delete").shown)
+    alert.addButton(withTitle: Message("Cancel").shown).keyEquivalent = "\u{1b}"
+    return alert
+}
+
+/// Asked once after the server has closed.
+@MainActor func offerBullroarerDeletion(_ model: LauncherModel) {
+    // It may have changed since.
+    guard model.offersBullroarerDeletion else { return }
+    let isDeleted = run(closedQuestion(model.bullroarerSize())) == .alertSecondButtonReturn
+    model.bullroarer.keepFiles()
+    if isDeleted { delete(model) }
+}
+
+/// It comes by itself, perhaps while someone is typing. So Return and Esc both keep the files.
+@MainActor func closedQuestion(_ size: Int) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = Message("Bullroarer has closed. Delete its files (\(bytes: size))?").shown
+    alert.informativeText = Message("They'll most likely be out of date when it opens again. Your normal game isn't affected.").shown
+    alert.addButton(withTitle: Message("Keep").shown)
+    alert.addButton(withTitle: Message("Delete").shown).hasDestructiveAction = true
+    return alert
+}
+
+/// Esc chooses the first button here, as Return does. A button can have only one key.
+@MainActor func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+    let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard event.keyCode == 53 else { return event }
+        MainActor.assumeIsolated { alert.buttons.first?.performClick(nil) }
+        return nil
+    }
+    defer { if let escape { NSEvent.removeMonitor(escape) } }
+    return alert.runModal()
+}
+
+@MainActor private func delete(_ model: LauncherModel) {
+    Task {
+        do { try await model.deleteBullroarer() } catch {
+            let alert = NSAlert()
+            alert.messageText = Message("Bullroarer's files couldn't be deleted").shown
+            alert.informativeText = LauncherModel.message(for: error).shown
+            alert.runModal()
+        }
+    }
 }
 
 @MainActor func replaceFiles(_ model: LauncherModel) {

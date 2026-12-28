@@ -29,7 +29,7 @@ struct FooterView: View {
         case .updateAvailable: message { action("Update") { await model.acceptUpdate() } }
         case .updating(let progress) where progress.isStuck:
             message { Button("Stop and Try Again") { model.stopStuckUpdate() }.controlSize(.large) }
-        case .updating(let progress): UpdateProgressView(progress: progress)
+        case .updating(let progress): UpdateProgressView(title: model.status.words.title, progress: progress)
         case .updateFailed:
             message {
                 if model.hasBackup { Button("Restore Backup…") { restoreBackup(model) }.controlSize(.large) }
@@ -54,7 +54,7 @@ struct FooterView: View {
                 DownloadProgressView(title: model.status.words.title, done: done, total: total, detail: "\(bytes: done) of \(bytes: total)")
                 if !isAfterRepair { cancelFiles }
             }
-        case .downloadingFiles(let done, let total):
+        case .downloadingFiles(let done, let total), .downloadingBullroarer(let done, let total):
             HStack(spacing: 16) {
                 DownloadProgressView(title: model.status.words.title, done: done, total: total)
                 cancelFiles
@@ -76,7 +76,8 @@ struct FooterView: View {
                 action("Try Again") { await model.retry() }
             }
         case .repaired: message { action("Done") { await model.leaveFiles() } }.background { escape }
-        case .offline, .patchServerSilent, .error: message { action("Try Again") { await model.retry() } }
+        case .bullroarerNeeded: message { action("Download") { await model.downloadBullroarer() } }
+        case .offline, .patchServerSilent, .error, .bullroarerFailed: message { action("Try Again") { await model.retry() } }
         }
     }
 
@@ -105,9 +106,13 @@ struct FooterView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer()
+            if model.isBullroarer, model.phase.isSettled { notNowBullroarer }
             buttons()
         }
     }
+
+    /// There's no world menu to leave with in these states.
+    private var notNowBullroarer: some View { Button("Not Now") { model.leaveBullroarer() }.controlSize(.large).keyboardShortcut(.cancelAction) }
 
     private func action(_ title: Message, _ run: @escaping @MainActor () async -> Void) -> some View {
         Button(title.shown) { Task { await run() } }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
@@ -127,10 +132,10 @@ private struct ReadyView: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("World", selection: $model.selectedWorld) {
-                    ForEach(model.worlds) { world in
-                        Text(model.availability[world.id] == false ? Message("\(world.id) (unavailable)").shown : world.id).tag(Optional(world))
-                    }
+                Picker("World", selection: Binding { model.chosenWorld } set: { choose($0) }) {
+                    ForEach(model.worlds) { name($0.id, isUp: model.availability[$0.id] != false) }
+                    Divider()
+                    name(BullroarerWatch.name, isUp: model.bullroarer.isUp == true).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
                 }
                 .labelsHidden().frame(width: 220)
                 HStack(spacing: 6) {
@@ -150,8 +155,16 @@ private struct ReadyView: View {
         .onAppear { isPlayFocused = true }
     }
 
-    /// `nil` when the servers didn't say.
-    private var isAvailable: Bool? { model.selectedWorld.flatMap { model.availability[$0.id] } }
+    private func name(_ world: String, isUp: Bool) -> some View {
+        Text(isUp ? world : Message("\(world) (unavailable)").shown).tag(Optional(world))
+    }
+
+    private func choose(_ world: String?) {
+        guard let world, world != model.chosenWorld else { return }
+        Task { await model.chooseWorld(world) }
+    }
+
+    private var isAvailable: Bool? { model.isChosenWorldUp }
 
     private var color: Color {
         switch isAvailable {
@@ -184,6 +197,7 @@ private struct SignInView: View {
                 TextField("Username", text: $model.signInName).textContentType(.username).accessibilityLabel("Username")
                 SecureField("Password", text: $password).textContentType(.password).accessibilityLabel("Password")
                 if model.isAddingAccount { Button("Cancel") { model.cancelAdding() }.keyboardShortcut(.cancelAction) }
+                else if model.isBullroarer { Button("Not Now") { model.leaveBullroarer() }.keyboardShortcut(.cancelAction) }
                 Button(model.signInStartsGame ? "Sign In and Play" : "Sign In") {
                     let typed = password
                     password = ""
@@ -247,11 +261,12 @@ struct DownloadProgressView: View {
 }
 
 struct UpdateProgressView: View {
+    var title: Message = "Updating LOTRO"
     let progress: PatchProgress
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Updating LOTRO").font(.headline)
+            Text(title.shown).font(.headline)
             if let fraction { ProgressView(value: fraction) } else { ProgressView().progressViewStyle(.linear) }
             Text(detail.shown).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
         }

@@ -128,7 +128,7 @@ private struct Literal {
     /// Names that are looked up or compared, not shown.
     private static let lookups: Set = ["text", "all", "appending", "contains", "hasPrefix", "hasSuffix", "isWaiting", "setValue", "firstIndex"]
     private static let unseen: Set = [
-        "Applying", "Deutsch", "LOTRO Launcher Report", "LOTRO Launcher password", "Patcher Runs", "All patching complete.", "File patching complete",
+        "Applying", "Bullroarer", "Deutsch", "LOTRO Launcher Report", "LOTRO Launcher password", "Patcher Runs", "All patching complete.", "File patching complete",
         "%@ %@.log", "UserPreferences before %@ %@.ini", "bytes %@-%@/%@", "yyyy-MM-dd HH.mm.ss.SSS", "EEE, dd MMM yyyy HH:mm:ss Z",
     ]
 

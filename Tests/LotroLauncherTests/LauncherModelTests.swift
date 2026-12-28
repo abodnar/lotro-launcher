@@ -82,6 +82,8 @@ final class Outside: @unchecked Sendable {
     /// Whether the patcher really changes the language. It says so either way.
     var patcherKnowsLanguage = true
 
+    let testServer = TestServer()
+
     func reachServers() throws {
         guard isOnline else { throw URLError(.notConnectedToInternet) }
         if let serverProblem { throw serverProblem }
@@ -237,6 +239,7 @@ struct FakeCredentials: CredentialStore {
                 return outside.allowsNotifications
             },
             notify: { title, _ in outside.note("notify \(title)"); return outside.allowsNotifications },
+            bullroarer: outside.testServer.services(outside),
             now: { outside.clock },
             pause: { try await outside.duringPause($0) }
         )

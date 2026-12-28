@@ -21,6 +21,18 @@ import Testing
         #expect(http.requests.first?.value(forHTTPHeaderField: "SOAPAction") == "\"http://www.turbine.com/SE/GLS/GetDatacenters\"")
     }
 
+    /// Its own addresses, and only over HTTPS.
+    @Test func readsTheTestServersList() async throws {
+        let data = try fixture("bullroarer/datacenters.xml"), http = FakeHTTP { _ in (200, data) }, client = ServerClient(testServer: http)
+        let center = try await client.datacenter()
+        #expect(http.requests.first?.url?.absoluteString == "https://gls-bullroarer.lotro.com/GLS.DataCenterServer/Service.asmx")
+        #expect(center.worlds.map(\.id) == ["Bullroarer"] && center.worlds[0].chatServer == "64.37.178.50:2900" && center.patchServer == "64.37.178.42:8015")
+        #expect(center.authServer.absoluteString.lowercased() == "https://gls-bullroarer.lotro.com/gls.authserver/service.asmx")
+        #expect(center.configURL.absoluteString.lowercased() == "https://gls-bullroarer.lotro.com/launcher/br_lotro/lotrolauncher.server.config.xml")
+        _ = try? await client.status(of: center.worlds[0])
+        #expect(http.requests.last?.url?.absoluteString.lowercased().hasPrefix("https://gls-bullroarer.lotro.com/gls.datacenterserver/statusserver.aspx") == true)
+    }
+
     @Test func sortsWorldsByTheFeedsOrder() async throws {
         let xml = "<R><Datacenter><Name>LOTRO</Name><Worlds><World><Name>B</Name><ChatServerUrl>b</ChatServerUrl><StatusServerUrl>http://gls.lotro.com/b</StatusServerUrl><Order>1</Order></World><World><Name>A</Name><ChatServerUrl>a</ChatServerUrl><StatusServerUrl>http://gls.lotro.com/a</StatusServerUrl><Order>0</Order></World></Worlds><AuthServer>https://gls.lotro.com/a</AuthServer><PatchServer>p:1</PatchServer><LauncherConfigurationServer>http://gls.lotro.com/c</LauncherConfigurationServer></Datacenter></R>"
         let (client, _) = client(Data(xml.utf8))

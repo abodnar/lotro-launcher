@@ -15,6 +15,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Plays in English, German or French
 - Speaks English, German or French itself, whichever your Mac uses. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
+- Plays on Bullroarer, SSG's test server, beside your normal game
 - Has VoiceOver say when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
 
 This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
@@ -54,6 +55,15 @@ The old language is then removed, unless you choose to keep it. It can take up t
 
 Before the first launch in another language, the launcher saves a copy of your game settings in `~/Library/Application Support/LOTRO Launcher/Saved Game Settings`.
 
+## Playing on Bullroarer
+
+Bullroarer is where SSG tests new versions of the game. It's open only at times, has its own characters, and needs its own copy of the game's data. When it's open, you can choose it at the end of the world menu.
+
+- **The first time**, the launcher asks before it downloads about 47 GB, and needs another 5 GB free while it works. You can cancel and go on later, for up to a week. When SSG starts a new test, you may have to download it all again.
+- **Your normal game isn't changed.** Both versions use the same settings file in your Documents folder, though. So the launcher saves your settings and key bindings before you play on Bullroarer, and puts them back afterwards. Leave it open while you play. What plugins save isn't covered.
+- **To get the space back,** choose **Game > Delete Bullroarer's Files…**. The launcher also offers that once after Bullroarer has closed.
+- It's always in English, and there are no backups of it.
+
 ## Updates and backups
 
 LOTRO's own patcher does the updating, out of sight. The launcher copies the game first, so you can go back if something goes wrong. The copy is instant, and takes up space only as the update changes the game.
@@ -75,7 +85,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Nobody has signed in to Bullroarer or played there with this launcher yet. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

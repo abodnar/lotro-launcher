@@ -21,13 +21,15 @@ public func parseNews(_ data: Data) throws -> [NewsItem] {
     format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
     var seen: Set<String> = []
     return try XML.parse(data).all("item").compactMap { item in
-        guard let title = item.text("title"), let address = item.text("link"), let link = URL(string: address), link.scheme == "https", link.host != nil,
+        let detail = item.text("description") ?? ""
+        // Bullroarer's items have a link only in their text.
+        guard let title = item.text("title"), let address = item.text("link") ?? detail.firstMatch(of: /href=.(https:[^\x22\x27]+)/).map({ String($0.1) }), let link = URL(string: address), link.scheme == "https", link.host != nil,
               let date = item.text("pubDate").flatMap(format.date(from:))
         else { return nil }
         // The feed sometimes lists the same post twice.
         let id = "\(address) \(title)"
         guard seen.insert(id).inserted else { return nil }
-        return NewsItem(id: id, title: title, link: link, date: date, summary: plainText(item.text("description") ?? ""))
+        return NewsItem(id: id, title: title, link: link, date: date, summary: plainText(detail))
     }
 }
 
@@ -39,5 +41,5 @@ private func plainText(_ html: String) -> String {
         .replacing("&nbsp;", with: " ")
     let decoded = CFXMLCreateStringByUnescapingEntities(nil, text as CFString, nil) as String? ?? text
     return decoded.replacing("\u{200B}", with: "").replacing("\u{A0}", with: " ")
-        .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n")
+        .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains { $0.isLetter || $0.isNumber } }.joined(separator: "\n")
 }

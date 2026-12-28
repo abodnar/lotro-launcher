@@ -63,6 +63,8 @@ public struct PatchOutputParser {
     private var failure: Message?
     private var connectionFailed = false, selfPatch = false, finished = false
     private var checkedData = false, countingSteps = false
+    /// The game data is from another version, one that this patch server can't bring up to date.
+    static var dataRefused: Message { "LOTRO's patcher can't update this version of the game data (0x81930003)." }
     /// Remembered apart from the counts, because a later count can be zero.
     private var changed = false
 
@@ -145,7 +147,7 @@ public struct PatchOutputParser {
         if line == (mode == .full ? "All patching complete." : "File patching complete") { finished = true }
 
         if let match = line.firstMatch(of: /result code: 0x([0-9A-Fa-f]+)/), Int(match.1, radix: 16) != 0 {
-            failure = failure ?? Self.explain(line)
+            failure = match.1 == "81930003" ? Self.dataRefused : failure ?? Self.explain(line)
         } else if line.lowercased().contains("failed") {
             if !progress.connected, line.lowercased().contains("connect") {
                 connectionFailed = true

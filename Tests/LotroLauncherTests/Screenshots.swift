@@ -68,6 +68,7 @@ import Testing
         try await drawAccounts(in: folder)
         try await drawQuestions(in: folder)
         try await drawWorldStatus(in: folder)
+        try await drawBullroarer(in: folder)
         if BannerView.sample != nil { try await drawForReadme(model, in: folder) }
     }
 
@@ -160,6 +161,47 @@ import Testing
             let patching = tests()
             patching.outside.results = [.offline]
             try await draw(await opened(patching), "down-patch-silent")
+        }
+    }
+
+    /// The states of SSG's test server. `scripts/test-in-app.sh de Screenshots/bullroarer` draws only these.
+    @Test func bullroarer() async throws {
+        let environment = ProcessInfo.processInfo.environment, folder = URL(filePath: environment["SCREENSHOTS"]!)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let path = environment["BANNER"], let banner = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) { BannerView.sample = BannerView.trimmed(banner) }
+        try await drawBullroarer(in: folder)
+    }
+
+    private func drawBullroarer(in folder: URL) async throws {
+        let tests = LauncherModelTests()
+        tests.outside.testServer.exists = true
+        let model = await tests.opened()
+        await model.lookAtBullroarer(ifOlderThan: 0)
+        await model.chooseWorld("Bullroarer")
+        await model.loadingNews?.value
+        let size = 46_632_271_872
+        func plan(_ reason: BullroarerPlan.Reason, _ download: Int) -> BullroarerPlan { BullroarerPlan(reason: reason, files: RepairPlan(files: []), downloadSize: download) }
+        var progress = PatchProgress()
+        (progress.filesDone, progress.filesTotal, progress.bytesTotal) = (2, 15, 25_000_000)
+        var stuck = progress
+        stuck.isStuck = true
+        let states: [(String, LauncherModel.Phase)] = [
+            ("ready", .ready), ("signin", .needsSignIn(message: nil)), ("needed", .bullroarerNeeded(plan(.first, size))), ("outdated", .bullroarerNeeded(plan(.outdated, size))), ("missing", .bullroarerNeeded(plan(.missing, 5_964_300_288))),
+            ("downloading", .downloadingBullroarer(done: 12_400_000_000, total: size)), ("downloaded", .downloadingBullroarer(done: 1, total: 1)), ("updating", .updating(progress)), ("stuck", .updating(stuck)),
+            ("failed", .bullroarerFailed(plan(.first, size), "There isn't enough free space. Bullroarer needs \(bytes: size + 5_000_000_000).")),
+            ("failed-long", .bullroarerFailed(plan(.first, size), "CrossOver can't start a game from the launcher's folder, because no drive of the bottle leads there.")),
+            ("refused", .updateFailed(PatchOutputParser.dataRefused)), ("silent", .patchServerSilent), ("closed", .error("Bullroarer's server isn't answering. It may have closed.")),
+            ("starting", .starting), ("playing", .playing), ("settings-not-back", .error("Your normal game settings couldn't be put back yet. The launcher tries again before it starts LOTRO.")),
+        ]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            func file(_ name: String) -> URL { folder.appending(path: "bullroarer-\(name)-\(appearance == .aqua ? "light" : "dark").png") }
+            for (name, phase) in states {
+                model.show(phase)
+                try await draw(MainView(model: model), appearance, to: file(name))
+            }
+            model.show(.ready)
+            try await draw(SettingsView(model: model, settings: model.settings), appearance, to: file("settings"))
+            for (name, question) in [("delete-question", deletionQuestion(size)), ("closed-question", closedQuestion(size))] { try await draw(question, appearance, to: file(name)) }
         }
     }
 

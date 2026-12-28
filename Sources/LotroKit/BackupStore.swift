@@ -36,6 +36,8 @@ public struct BackupStore: Sendable {
 
     private let gameFolder: URL
     private let storage: URL
+    /// Off for a game that can be made again. Its state is still recorded.
+    private let keepsBackups: Bool
     private var stateFile: URL { storage.appending(path: "state.json") }
 
     enum Step { case clone, save, swap, remove }
@@ -44,8 +46,9 @@ public struct BackupStore: Sendable {
 
     private let note: @Sendable (String) -> Void
 
-    public init(gameFolder: URL, storage: URL, note: @escaping @Sendable (String) -> Void = { _ in }) {
+    public init(gameFolder: URL, storage: URL, keepsBackups: Bool = true, note: @escaping @Sendable (String) -> Void = { _ in }) {
         self.note = note
+        self.keepsBackups = keepsBackups
         self.gameFolder = gameFolder
         self.storage = storage
     }
@@ -93,7 +96,7 @@ public struct BackupStore: Sendable {
         // An attempt whose result was never recorded may have changed anything.
         if state.activity != .idle { state.gameMayHaveChanged = true }
         var made: Record?
-        if state.pending == nil, !state.gameMayHaveChanged {
+        if keepsBackups, state.pending == nil, !state.gameMayHaveChanged {
             // The records must exist before the first clone does.
             try save(state)
             made = try clone(now)
@@ -119,7 +122,7 @@ public struct BackupStore: Sendable {
         defer { remove(copy) }
         try change(location(of: copy))
         var state = before
-        if state.pending == nil, !state.gameMayHaveChanged {
+        if keepsBackups, state.pending == nil, !state.gameMayHaveChanged {
             state.pending = try clone(now)
             state.pending?.predatesRepair = true
             note("Backup made")

@@ -86,8 +86,9 @@ public struct GameData: Sendable {
     /// How long a healthy game may be kept waiting for SSG's list.
     static let listPatience = Duration.seconds(10)
 
-    private let downloads: GameDownloads
+    let downloads: GameDownloads
     private let processes: any ProcessRunner
+    private let isTestServer: Bool
     private let gameFolder: URL
     private let records: URL
     private let backups: BackupStore
@@ -95,10 +96,11 @@ public struct GameData: Sendable {
     private let pause: @Sendable (Duration) async throws -> Void
 
     /// `staging` is where downloads wait until all of them are complete. It has to be on the same disk as the game. `records` remembers which files there are.
-    public init(server: any Downloader, processes: any ProcessRunner, gameFolder: URL, staging: URL, records: URL, backups: BackupStore,
+    public init(server: any Downloader, processes: any ProcessRunner, gameFolder: URL, staging: URL, records: URL, backups: BackupStore, isTestServer: Bool = false,
                 freeSpace: @escaping @Sendable () throws -> Int64, note: @escaping @Sendable (String) -> Void = { _ in }, pause: @escaping @Sendable (Duration) async throws -> Void) {
         downloads = GameDownloads(server: server, staging: staging, freeSpace: freeSpace, note: note, pause: pause)
         self.processes = processes
+        self.isTestServer = isTestServer
         self.gameFolder = gameFolder
         self.records = records
         self.backups = backups
@@ -129,7 +131,8 @@ public struct GameData: Sendable {
 
     private func list(_ language: GameLanguage, _ config: LauncherConfig) async throws -> [GameFile] {
         let unreadable: Message = "SSG's list of the game's files couldn't be read."
-        let entries = try await downloads.list(language, config, moved: "SSG changed where the game's files are. Use the official launcher to repair the game for now.", unreadable: unreadable)
+        let moved: Message = isTestServer ? "SSG changed where Bullroarer's files are, so they can't be downloaded." : "SSG changed where the game's files are. Use the official launcher to repair the game for now."
+        let entries = try await downloads.list(language, config, moved: moved, unreadable: unreadable)
         let files = try entries.filter { $0.name.flatMap(DataFileName.init)?.isNeeded(for: language) == true }.map { entry in
             // Leaving out one file would break up its set.
             guard let name = entry.name, let source = entry.source, let size = entry.size, let md5 = entry.md5,
@@ -262,6 +265,9 @@ public struct GameData: Sendable {
         return RepairPlan(files: files)
     }
 
+    /// Every data file that a game in this language has.
+    func everything(_ language: GameLanguage, _ config: LauncherConfig) async throws -> RepairPlan { RepairPlan(files: try await list(language, config)) }
+
     /// Everything that can be replaced, by kind.
     public func plans(_ language: GameLanguage, _ config: LauncherConfig) async throws -> [RepairPlan] {
         let files = Dictionary(grouping: try await list(language, config)) { DataKind.of([$0.path])[0] }
@@ -280,7 +286,7 @@ public struct GameData: Sendable {
             throw ServerError(reason: "A link in the game folder leads somewhere else, so nothing was replaced.")
         }
         try await downloads.fetch(plan.files, as: plan.names.joined(separator: ", "),
-                                  tooFull: { "There isn't enough free space. The repair needs \(bytes: $0) while it's running." }, onProgress: onProgress)
+                                  tooFull: { isTestServer ? "There isn't enough free space. Bullroarer needs \(bytes: $0)." : "There isn't enough free space. The repair needs \(bytes: $0) while it's running." }, onProgress: onProgress)
         try backups.whileGameIsUnused(processes) {
             try backups.replaceGame(now: .now, unchecked: plan.names) { copy in
                 // An update may have added to a set, and the patcher doesn't take a mixed one.

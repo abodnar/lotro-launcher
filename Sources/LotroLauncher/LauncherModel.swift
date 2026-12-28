@@ -37,12 +37,13 @@ struct FileDamage: Equatable {
         case downloadingLanguage(GameLanguage, done: Int, total: Int), languageFailed(GameLanguage, Message)
         case checkingFiles(done: Int, total: Int, isAfterRepair: Bool), filesInOrder, filesBroken(FileDamage)
         case downloadingFiles(done: Int, total: Int), repairFailed(Message), repaired
+        case bullroarerNeeded(BullroarerPlan), downloadingBullroarer(done: Int, total: Int), bullroarerFailed(BullroarerPlan, Message)
         case busy(GameProcess), offline, patchServerSilent, error(Message)
 
         /// Whether the person can start something new.
         var isSettled: Bool {
             switch self {
-            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .languageFailed, .filesInOrder, .filesBroken, .repairFailed, .repaired, .error: true
+            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .languageFailed, .filesInOrder, .filesBroken, .repairFailed, .repaired, .bullroarerNeeded, .bullroarerFailed, .error: true
             default: false
             }
         }
@@ -75,6 +76,9 @@ struct FileDamage: Equatable {
             case .downloadingFiles: "Downloading game files"
             case .repairFailed(let reason): "The game wasn't repaired: \(reason)"
             case .repaired: "The game is repaired"
+            case .bullroarerNeeded(let plan): "Bullroarer needs a download of \(plan.downloadSize) bytes: \(plan.reason)"
+            case .downloadingBullroarer: "Downloading Bullroarer"
+            case .bullroarerFailed(_, let reason): "Bullroarer wasn't set up: \(reason)"
             case .busy(let process): "Waiting for another program: \(process)"
             case .offline: "Offline"
             case .patchServerSilent: "The patch server isn't answering"
@@ -125,7 +129,7 @@ struct FileDamage: Equatable {
     private(set) var early = Early.idle
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
     private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
-    private var acceptsEarly: Bool { phase == .checking && early == .idle && selectedWorld != nil }
+    private var acceptsEarly: Bool { phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil }
     private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && account != nil) }
 
     /// Set while the sign-in fields should show, including during a check.
@@ -138,7 +142,7 @@ struct FileDamage: Equatable {
     var signInStartsGame: Bool { startsGame(signingInAs: signInName, remember: remembersPassword) }
     /// Signing in is the go-ahead, unless there's still a world to choose.
     private func startsGame(signingInAs name: String, remember: Bool) -> Bool {
-        guard settings.playsAfterSignIn else { return false }
+        guard settings.playsAfterSignIn, !isBullroarer else { return false }
         let known = accounts.first { $0.isNamed(name) }
         // Beside others, where the game was last played says nothing about a new account.
         let isAlone = accounts.allSatisfy { $0.isNamed(name) }
@@ -169,14 +173,15 @@ struct FileDamage: Equatable {
 
     /// What's down, if anything, and what the person can expect.
     var outage: Outage? {
+        if isBullroarer { return bullroarer.isUp == false ? Outage(title: "\(BullroarerWatch.name) is down", advice: nil) : nil }
         guard let name = serversAreDown ? "LOTRO" : selectedWorld.flatMap({ availability[$0.id] == false ? $0.id : nil }) else { return nil }
         let advice: Message? = willTell ? "You'll be told when it's back." : awaitedWorld != nil ? "Notifications are off in System Settings." : nil
         return Outage(title: "\(name) is down", advice: advice)
     }
     var status: Status {
         // Only a check leaves room for a problem from signing in early.
-        Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: selectedWorld?.id, outage: outage,
-               serversAreDown: serversAreDown, willTell: willTell, gameLanguage: settings.gameLanguage)
+        Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: chosenWorld, outage: outage,
+               serversAreDown: serversAreDown && !isBullroarer, willTell: willTell, gameLanguage: settings.gameLanguage, isBullroarer: isBullroarer)
     }
     private(set) var news: [NewsItem] = []
     private(set) var links = LauncherLinks()
@@ -231,7 +236,7 @@ struct FileDamage: Equatable {
     /// Only a game that's known to be in order. The change ends with an update, so that has to be possible.
     var canChangeLanguage: Bool {
         switch phase {
-        case .ready, .needsSignIn, .error, .languageFailed: lastCheck != nil && !isPatchingOff && languageChange?.isInPlace != true
+        case .ready, .needsSignIn, .error, .languageFailed: lastCheck != nil && !isBullroarer && !isPatchingOff && languageChange?.isInPlace != true
         default: false
         }
     }
@@ -241,7 +246,22 @@ struct FileDamage: Equatable {
     /// The files being repaired.
     @ObservationIgnored private var broken = FileDamage()
     /// Whether an earlier crash is settled, so that nothing else is using the files.
-    var canCheckFiles: Bool { phase.isSettled && hasRecovered }
+    var canCheckFiles: Bool { phase.isSettled && hasRecovered && !isBullroarer }
+
+    /// What belongs to the normal game, put aside while Bullroarer is chosen.
+    private struct NormalGame {
+        let services: LauncherServices, center: Datacenter?, config: LauncherConfig?, lastCheck: Date?
+        let links: LauncherLinks, news: [NewsItem], world: World?
+        let signedIn: (session: Session, date: Date)?, accountName, player: String?
+    }
+    private var normalGame: NormalGame?
+    let bullroarer: BullroarerWatch
+    /// Whether this is about SSG's test server and its own game files, not the normal game.
+    var isBullroarer: Bool { normalGame != nil }
+    private var isDeletingBullroarer = false
+    @ObservationIgnored private var bullroarerSubscription: String?
+    @ObservationIgnored private var lastLook: Date?
+    @ObservationIgnored private var isLooking = false
 
     @ObservationIgnored private let log: ActivityLog?
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
@@ -297,6 +317,7 @@ struct FileDamage: Equatable {
         self.locate = locate
         self.credentials = credentials
         self.settings = settings
+        bullroarer = BullroarerWatch(settings: settings)
         self.log = log
         self.quit = quit
     }
@@ -307,6 +328,7 @@ struct FileDamage: Equatable {
     // MARK: Opening
 
     func open() async {
+        if isBullroarer { return await openBullroarer() }
         phase = .checking
         earlyProblem = nil
         hasRecovered = false
@@ -323,11 +345,14 @@ struct FileDamage: Equatable {
             return
         }
         self.services = services
+        bullroarer.hasFiles = services.bullroarer.exists()
         loadAccounts()
         matchInstalledLanguage(services)
         let isOnline = await loadServerInformation(services)
         // Nothing may touch the game folder while something else might be using it.
         guard await waitUntilIdle(services) else { return }
+        // If this fails, it's tried again before the game starts.
+        do { try services.bullroarer.endSettings() } catch { log?.note("The normal game settings aren't back yet: \(Self.message(for: error))") }
         do {
             let state = try services.recover()
             // An interrupted restore may just have been finished.
@@ -361,6 +386,7 @@ struct FileDamage: Equatable {
             if lastCheck == nil, let services { await check(services) } else { becomeReady() }
         case .languageFailed: await addLanguage()
         case .filesBroken, .repairFailed: await repairFiles()
+        case .bullroarerFailed(let plan, _): await setUpBullroarer(plan)
         case .missing, .offline, .patchServerSilent, .error: await open()
         default: break
         }
@@ -436,6 +462,10 @@ struct FileDamage: Equatable {
     func refreshWorlds(ifOlderThan age: TimeInterval) async {
         guard !isQuitting, reading == nil, !isAskingServers, let services, let lastReading,
               services.now().timeIntervalSince(lastReading) >= age else { return }
+        if let normalGame {
+            if phase.isSettled { await readWorlds(normalGame.services) }
+            return
+        }
         if phase == .offline { return await askServersAgain(services) }
         guard phase.isSettled, let world = selectedWorld else { return }
         let wasDown = availability[world.id] == false
@@ -524,7 +554,7 @@ struct FileDamage: Equatable {
 
     /// Starts waiting when the chosen world is down, and tells when it's back. Safe to call at any time.
     private func followOutage() {
-        guard !isQuitting else { return }
+        guard !isQuitting, !isBullroarer else { return }
         guard settings.tellsWhenBack else { awaitedWorld = nil; return }
         let isAvailable = serversAreDown ? false : selectedWorld.flatMap { availability[$0.id] }
         switch isAvailable {
@@ -568,6 +598,7 @@ struct FileDamage: Equatable {
 
     func checkForUpdates() async {
         guard phase.isSettled, let services else { return }
+        if isBullroarer { return await open() }
         if case .updateFailed = phase { return await patchAgain(isRepair: false) }
         guard center != nil, hasRecovered else { return await open() }
         await check(services)
@@ -582,13 +613,14 @@ struct FileDamage: Equatable {
 
     /// Runs the patcher because the person thinks the game is broken.
     func repair() async {
+        guard !isBullroarer else { return }
         log?.note("Repair asked for")
         await patchAgain(isRepair: true)
     }
 
     private func patchAgain(isRepair: Bool) async {
         guard phase.isSettled, let services else { return }
-        guard hasRecovered else { return await open() }
+        guard hasRecovered, !isBullroarer else { return await open() }
         let before = phase
         phase = .checking
         if center == nil, await !loadServerInformation(services) {
@@ -625,6 +657,7 @@ struct FileDamage: Equatable {
     private func check(_ services: LauncherServices) async {
         phase = .checking
         lastCheck = nil
+        if let normalGame { return await checkBullroarer(services, normalGame.services.bullroarer) }
         dropUnfinishedLanguage()
         if isPatchingOff { languageChange = nil }
         guard let center else { phase = .offline; return }
@@ -633,18 +666,21 @@ struct FileDamage: Equatable {
             if await hasAllFiles(services) { becomeReady() }
             return
         }
-        if settings.askBeforeUpdating {
-            do {
-                if try await services.preview(center.patchServer, chosenLanguage) { phase = .updateAvailable; return }
-            } catch is URLError {
-                phase = .patchServerSilent
-                return
-            } catch {
-                phase = .error(Self.message(for: error))
-                return
-            }
-        }
+        if settings.askBeforeUpdating, await !isPreviewClear(services, center) { return }
         await update(services)
+    }
+
+    /// Whether there's nothing to ask before the update. Otherwise the window says what there is.
+    private func isPreviewClear(_ services: LauncherServices, _ center: Datacenter) async -> Bool {
+        do {
+            if try await !services.preview(center.patchServer, chosenLanguage) { return true }
+            phase = .updateAvailable
+        } catch is URLError {
+            phase = .patchServerSilent
+        } catch {
+            phase = .error(Self.message(for: error))
+        }
+        return false
     }
 
     private func update(_ services: LauncherServices, isRepair: Bool = false) async {
@@ -673,7 +709,7 @@ struct FileDamage: Equatable {
                 await finishRepair(services)
             case .offline: phase = .patchServerSilent
             case .failed where stoppedUpdate: await update(services, isRepair: isRepair)
-            case .failed(let reason): phase = .updateFailed(reason)
+            case .failed(let reason): if await !needsBullroarerAgain() { phase = .updateFailed(reason) }
             case .blocked:
                 if await waitUntilIdle(services) { await update(services, isRepair: isRepair) }
             }
@@ -691,12 +727,12 @@ struct FileDamage: Equatable {
 
     private func refreshBackup(_ services: LauncherServices) {
         guard let state = try? services.backupState() else { return }
-        hasBackup = state.kept != nil || state.pending != nil
+        hasBackup = !isBullroarer && (state.kept != nil || state.pending != nil)
     }
 
     private func becomeReady() {
         // A guest's ticket is used up, so the saved account is next.
-        if guest != nil, signedIn == nil, !isAddingAccount { if let account { use(account) } else { guest = nil } }
+        if guest != nil, signedIn == nil, !isAddingAccount, !isBullroarer { if let account { use(account) } else { guest = nil } }
         let state = try? services?.backupState()
         guard let services, state?.activity == .idle else { phase = .updateFailed(interrupted(state)); return }
         if early == .signingIn {
@@ -708,6 +744,7 @@ struct FileDamage: Equatable {
         } else {
             phase = isAccountKnown && !isAddingAccount ? .ready : .needsSignIn(message: nil)
         }
+        guard !isBullroarer else { return }
         if warming == nil, settings.preCache {
             warming = Task { await services.warmGameLogic() }
         }
@@ -726,6 +763,10 @@ struct FileDamage: Equatable {
     private func hasAllFiles(_ services: LauncherServices) async -> Bool {
         let missing = await services.missingFiles(filesLanguage, config)
         guard !missing.isEmpty else { return true }
+        if isBullroarer {
+            if await !needsBullroarerAgain(missing) { phase = .updateFailed("Some of Bullroarer's files are missing.") }
+            return false
+        }
         phase = .filesBroken(await withDownloadSize(FileDamage(missing: missing), services))
         return false
     }
@@ -789,7 +830,7 @@ struct FileDamage: Equatable {
 
     func cancelFiles() {
         switch phase {
-        case .checkingFiles(_, _, isAfterRepair: false), .downloadingFiles: cancelQueueing?()
+        case .checkingFiles(_, _, isAfterRepair: false), .downloadingFiles, .downloadingBullroarer: cancelQueueing?()
         default: break
         }
     }
@@ -849,6 +890,11 @@ struct FileDamage: Equatable {
 
     /// Looks at the files that a repair replaced, now that they're up to date. It may have been before this launch.
     private func finishRepair(_ services: LauncherServices) async {
+        if let normalGame {
+            // If this fails, only a few leftovers stay.
+            do { try normalGame.services.bullroarer.finish() } catch { log?.note("Bullroarer's downloads couldn't be cleared up: \(Self.message(for: error))") }
+            return becomeReady()
+        }
         guard let names = (try? services.backupState())?.unchecked else { return becomeReady() }
         phase = .checkingFiles(done: 0, total: 0, isAfterRepair: true)
         do {
@@ -1170,7 +1216,7 @@ struct FileDamage: Equatable {
 
     /// Without a world of its own, an account starts from the one that's chosen.
     private func selectWorld(_ name: String?) {
-        if let world = name.flatMap({ matchWorld($0, in: worlds) }) { selectedWorld = world }
+        if !isBullroarer, let world = name.flatMap({ matchWorld($0, in: worlds) }) { selectedWorld = world }
     }
 
     func addAccount() {
@@ -1227,7 +1273,7 @@ struct FileDamage: Equatable {
 
     func choose(_ subscription: Subscription) async {
         guard case .chooseSubscription = phase, let services else { return }
-        settings[player].subscription = subscription.id
+        if isBullroarer { bullroarerSubscription = subscription.id } else { settings[player].subscription = subscription.id }
         await launch(services)
     }
 
@@ -1235,7 +1281,8 @@ struct FileDamage: Equatable {
 
     private func launch(_ services: LauncherServices) async {
         guard let session = signedIn?.session, let center, let config, let world = selectedWorld else { return becomeReady() }
-        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == settings[player].subscription }) else {
+        let chosen = isBullroarer ? bullroarerSubscription : settings[player].subscription
+        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == chosen }) else {
             phase = .chooseSubscription(session.subscriptions)
             return
         }
@@ -1245,18 +1292,28 @@ struct FileDamage: Equatable {
                 if await waitUntilIdle(services) { becomeReady() }
                 return
             }
+            if !isBullroarer {
+                do { try services.bullroarer.endSettings() } catch {
+                    phase = .error("LOTRO wasn't started, because your game settings from before Bullroarer couldn't be put back. \(Self.message(for: error))")
+                    return
+                }
+            }
             let status = try await services.status(world)
-            // This is newer than what a refresh may still bring.
-            dropReading()
-            // Whoever is on the way in doesn't need to be told.
-            if status != nil { awaitedWorld = nil }
-            record([world.id: status != nil])
-            followOutage()
+            if isBullroarer {
+                bullroarer.isUp = status != nil
+            } else {
+                // This is newer than what a refresh may still bring.
+                dropReading()
+                // Whoever is on the way in doesn't need to be told.
+                if status != nil { awaitedWorld = nil }
+                record([world.id: status != nil])
+                followOutage()
+            }
             guard let status else {
                 phase = .error(Self.unavailable(world))
                 return
             }
-            if settings.playedLanguage != settings.gameLanguage {
+            if !isBullroarer, settings.playedLanguage != settings.gameLanguage {
                 do { try services.savePreferences(settings.gameLanguage) } catch {
                     log?.note("The game's settings couldn't be copied: \(Message(error))")
                     phase = .error("LOTRO wasn't started, because a copy of your game settings couldn't be saved first.")
@@ -1265,7 +1322,7 @@ struct FileDamage: Equatable {
                 settings.playedLanguage = settings.gameLanguage
             }
             let request = LaunchRequest(config: config, authServer: center.authServer, world: world, status: status, session: session,
-                                        subscription: subscription, language: settings.gameLanguage, client: settings.client, resetDisplay: settings.resetDisplayOnce)
+                                        subscription: subscription, language: isBullroarer ? .english : settings.gameLanguage, client: settings.client, resetDisplay: settings.resetDisplayOnce)
             do {
                 try await follow({ try await services.queue(request, $0) }) { (position: Int) in self.phase = .queued(position: position) }
             } catch is CancellationError {
@@ -1275,6 +1332,13 @@ struct FileDamage: Equatable {
             phase = .starting
             // SSG may not accept a ticket twice, so another try signs in again.
             signedIn = nil
+            if let own = normalGame?.services.bullroarer {
+                do { try own.beginSettings() } catch {
+                    log?.note("The normal game settings couldn't be copied: \(Message(error))")
+                    phase = .error("Bullroarer wasn't started, because a copy of your normal game settings couldn't be saved first.")
+                    return
+                }
+            }
             var isGameInFront = false
             let focusing = Task {
                 while !Task.isCancelled {
@@ -1285,8 +1349,19 @@ struct FileDamage: Equatable {
             defer { focusing.cancel() }
             switch try await services.startGame(request) {
             case .running: break
+            // It may still come, so Bullroarer's settings stay until something else needs the normal ones.
             case .neverAppeared: phase = .error("The game didn't start. CrossOver may need attention."); return
-            case .exitedEarly: phase = .error("The game closed right after it started."); return
+            case .exitedEarly:
+                phase = .error("The game closed right after it started.")
+                _ = endBullroarerSettings()
+                return
+            }
+            if isBullroarer {
+                phase = .playing
+                // The launcher has to stay for what comes after the game.
+                while try services.gameProcess() == .game { try await services.pause(.seconds(2)) }
+                if endBullroarerSettings() { becomeReady() } else { phase = .error("Your normal game settings couldn't be put back yet. The launcher tries again before it starts LOTRO.") }
+                return
             }
             settings[player].world = world.id
             settings.resetDisplayOnce = false
@@ -1309,9 +1384,10 @@ struct FileDamage: Equatable {
     }
 
     func openOfficialLauncher() async {
-        guard phase.isSettled, let services else { return }
+        guard phase.isSettled, !isBullroarer, let services else { return }
         log?.note("Official launcher asked for")
         do {
+            try services.bullroarer.endSettings()
             try services.openOfficialLauncher()
             phase = .busy(.officialLauncher)
             // It takes a moment to appear.
@@ -1322,6 +1398,184 @@ struct FileDamage: Equatable {
         }
         guard await waitUntilIdle(services) else { return }
         await open()
+    }
+
+    // MARK: Bullroarer
+
+    /// The world that the menu shows, by name.
+    var chosenWorld: String? { isBullroarer ? BullroarerWatch.name : selectedWorld?.id }
+    /// `nil` when the servers didn't say.
+    var isChosenWorldUp: Bool? { isBullroarer ? bullroarer.isUp : selectedWorld.flatMap { availability[$0.id] } }
+    /// Only from a normal game that's in order, so that there's something to come back to.
+    var canChooseBullroarer: Bool { phase == .ready && !isBullroarer && !isDeletingBullroarer && bullroarer.isUp == true }
+
+    func chooseWorld(_ name: String) async {
+        if name == BullroarerWatch.name { return await enterBullroarer() }
+        guard let world = worlds.first(where: { $0.id == name }) else { return }
+        if !isBullroarer { selectedWorld = world } else if phase.isSettled { returnToNormalGame(world) }
+    }
+
+    private func enterBullroarer() async {
+        guard canChooseBullroarer, !isQuitting, let services else { return }
+        log?.note("Bullroarer chosen")
+        loadingNews?.cancel()
+        normalGame = NormalGame(services: services, center: center, config: config, lastCheck: lastCheck, links: links, news: news, world: selectedWorld,
+                                signedIn: signedIn, accountName: accountName, player: player)
+        self.services = services.bullroarer.game(services)
+        // A ticket is only good for the servers that gave it out.
+        (center, config, lastCheck, signedIn) = (nil, nil, nil, nil)
+        (links, news, hasBackup, awaitedWorld) = (LauncherLinks(), [], false, nil)
+        await open()
+    }
+
+    /// Goes back to the normal game and the world chosen before.
+    func leaveBullroarer() { if phase.isSettled { returnToNormalGame(nil) } }
+
+    private func returnToNormalGame(_ world: World?) {
+        guard let normal = normalGame else { return }
+        log?.note("Bullroarer left")
+        loadingNews?.cancel()
+        _ = endBullroarerSettings()
+        normalGame = nil
+        (services, center, config, lastCheck, links, news) = (normal.services, normal.center, normal.config, normal.lastCheck, normal.links, normal.news)
+        signedIn = accountName == normal.accountName ? normal.signedIn : nil
+        (hasRecovered, beforeAdding, earlyProblem, stoppedUpdate) = (true, nil, nil, false)
+        selectedWorld = world ?? normal.world
+        // As when another account is chosen beside the normal game.
+        if world == nil, player != normal.player { selectWorld(settings[player].world) }
+        refreshBackup(normal.services)
+        becomeReady()
+    }
+
+    private func endBullroarerSettings() -> Bool {
+        guard let normalGame else { return true }
+        do { try normalGame.services.bullroarer.endSettings(); return true } catch {
+            log?.note("The normal game settings aren't back yet: \(Self.message(for: error))")
+            return false
+        }
+    }
+
+    private func openBullroarer() async {
+        guard let services, let own = normalGame?.services.bullroarer else { return }
+        phase = .checking
+        (hasRecovered, stoppedUpdate, lastCheck) = (false, false, nil)
+        do {
+            let center = try await services.datacenter(), config = try await services.config(center.configURL)
+            (self.center, self.config) = (center, config)
+            links = LauncherLinks(config)
+            // Without news, the list is only empty.
+            loadingNews = Task {
+                let latest = (try? await services.news(config, .english)) ?? []
+                if isBullroarer, !Task.isCancelled { news = latest }
+            }
+            selectedWorld = matchWorld(BullroarerWatch.name, in: center.worlds) ?? center.worlds.first
+        } catch {
+            log?.note("Bullroarer's information couldn't be loaded: \(Self.message(for: error))")
+            phase = .error("Bullroarer's server isn't answering. It may have closed.")
+            return
+        }
+        guard await waitUntilIdle(services) else { return }
+        do {
+            try own.endSettings()
+            _ = try services.recover()
+            hasRecovered = true
+        } catch {
+            phase = .error(Self.message(for: error))
+            return
+        }
+        await check(services)
+    }
+
+    /// Whatever was cut short is taken up again, because there's no backup to go back to.
+    private func checkBullroarer(_ services: LauncherServices, _ own: BullroarerServices) async {
+        guard let center, let config else { return await openBullroarer() }
+        guard !isQuitting else { phase = .error(Self.stopped); return }
+        guard !isPatchingOff else { phase = .error(Self.patchingIsOff); return }
+        do {
+            if let plan = try await own.plan(config, []) { return await offerBullroarer(plan) }
+            if settings.askBeforeUpdating, try services.backupState().activity == .idle, await !isPreviewClear(services, center) { return }
+        } catch {
+            phase = .error(Self.message(for: error))
+            return
+        }
+        await update(services)
+    }
+
+    /// The person agrees to the size of the download first.
+    private func offerBullroarer(_ plan: BullroarerPlan) async {
+        if plan.downloadSize > 0 { phase = .bullroarerNeeded(plan) } else { await setUpBullroarer(plan) }
+    }
+
+    func downloadBullroarer() async {
+        guard case .bullroarerNeeded(let plan) = phase else { return }
+        await setUpBullroarer(plan)
+    }
+
+    private func setUpBullroarer(_ plan: BullroarerPlan) async {
+        guard !isQuitting, let services, let config, let own = normalGame?.services.bullroarer else { return }
+        phase = .downloadingBullroarer(done: 0, total: plan.fullSize)
+        // It may still be changing the game that this one starts from.
+        await refreshingScreens?.value
+        do {
+            defer { bullroarer.hasFiles = own.exists() }
+            try await follow({ try await own.install(plan, config, $0) }) { (done: Int) in phase = .downloadingBullroarer(done: done, total: plan.fullSize) }
+        } catch is CancellationError {
+            log?.note("The download of Bullroarer was cancelled")
+            returnToNormalGame(nil)
+            return
+        } catch {
+            phase = .bullroarerFailed(plan, Self.message(for: error))
+            return
+        }
+        await update(services)
+    }
+
+    /// Whether other data files have to be downloaded, because the patch server refused these, or some are missing.
+    private func needsBullroarerAgain(_ missing: [String] = []) async -> Bool {
+        guard let config, let own = normalGame?.services.bullroarer else { return false }
+        do {
+            guard let plan = try await own.plan(config, missing) else { return false }
+            await offerBullroarer(plan)
+        } catch {
+            phase = .error(Self.message(for: error))
+        }
+        return true
+    }
+
+    /// Keeps what's known about the test server up to date until its task is cancelled. Nothing about the other worlds waits for it.
+    func watchBullroarer() async {
+        while !Task.isCancelled {
+            await lookAtBullroarer(ifOlderThan: 300)
+            let pause = services?.pause ?? { try await Task.sleep(for: $0) }
+            guard (try? await pause(.seconds(10))) != nil else { return }
+        }
+    }
+
+    func lookAtBullroarer(ifOlderThan age: TimeInterval) async {
+        // What the other worlds say comes first, because it tells whether a problem is only Bullroarer's.
+        guard !isQuitting, !isLooking, !worlds.isEmpty, reading == nil, let services = normalGame?.services ?? services,
+              lastLook.map({ services.now().timeIntervalSince($0) >= age }) ?? true else { return }
+        (isLooking, lastLook) = (true, services.now())
+        defer { isLooking = false }
+        let answer = await BullroarerWatch.Answer(services.bullroarer.look)
+        let isRestFine = !serversAreDown && worlds.contains { availability[$0.id] == true }
+        // The other worlds keep their status while this Mac is offline.
+        bullroarer.hear(answer, now: services.now(), isRestFine: answer == .open ? true : isRestFine ? await services.isOnline() : false)
+    }
+
+    var canDeleteBullroarer: Bool { bullroarer.hasFiles && phase.isSettled && !isDeletingBullroarer }
+    /// Whether to ask now if the files should go. Not in the middle of something else.
+    var offersBullroarerDeletion: Bool { bullroarer.offersDeletion && canDeleteBullroarer && !isQuitting }
+    func bullroarerSize() -> Int { (normalGame?.services ?? services)?.bullroarer.size() ?? 0 }
+
+    func deleteBullroarer() async throws {
+        guard canDeleteBullroarer else { return }
+        leaveBullroarer()
+        guard let own = services?.bullroarer else { return }
+        log?.note("Deleting Bullroarer's files asked for")
+        isDeletingBullroarer = true
+        defer { (isDeletingBullroarer, bullroarer.hasFiles) = (false, own.exists()) }
+        try await Task.detached { try own.delete() }.value
     }
 
     // MARK: Helpers

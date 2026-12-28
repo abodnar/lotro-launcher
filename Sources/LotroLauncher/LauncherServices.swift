@@ -75,6 +75,8 @@ struct LauncherServices: Sendable {
     /// Returns whether macOS took the notification.
     var notify: @Sendable (_ title: Message, _ detail: Message) async -> Bool
 
+    var bullroarer: BullroarerServices
+
     var now: @Sendable () -> Date
     var pause: @Sendable (Duration) async throws -> Void
 }

@@ -10,9 +10,35 @@ struct Status: Equatable {
     var outage: LauncherModel.Outage?
     var serversAreDown = false, willTell = false
     var gameLanguage = GameLanguage.english
+    var isBullroarer = false
 
     /// The same words for the eye and for VoiceOver.
-    var words: (title: Message, detail: Message?) {
+    var words: (title: Message, detail: Message?) { (isBullroarer ? bullroarerWords : nil) ?? normalWords }
+
+    /// Where the normal game's words don't fit.
+    private var bullroarerWords: (title: Message, detail: Message?)? {
+        switch phase {
+        case .checking where early == .waiting: ("Checking for updates. Bullroarer starts when that's done.", nil)
+        case .updating(let progress) where progress.isStuck:
+            ("The update seems stuck", "Nothing has happened for 2 minutes. You can keep waiting, or stop it and try again.")
+        case .updating: ("Updating Bullroarer", nil)
+        case .ready: ("Ready to play on Bullroarer.", nil)
+        case .starting: ("Starting Bullroarer…", nil)
+        case .playing: ("Bullroarer is running", "Leave the launcher open. It puts your normal game settings back when you're done.")
+        case .patchServerSilent: ("Bullroarer's patch server isn't answering", "The game wasn't changed. Try again in a few minutes.")
+        case .bullroarerNeeded(let plan):
+            switch plan.reason {
+            case .first: ("Download Bullroarer (\(bytes: plan.downloadSize))?", "It's SSG's test server, with its own characters and its own copy of the game. That needs \(bytes: plan.spaceNeeded) of free space. You can delete it at any time.")
+            case .outdated: ("Bullroarer has a new version", "The files here can't be updated to it. New ones replace them, which takes a download of \(bytes: plan.downloadSize).")
+            case .missing: ("Some of Bullroarer's files are missing", "Downloading them again takes \(bytes: plan.downloadSize).")
+            }
+        case .downloadingBullroarer: ("Downloading Bullroarer", nil)
+        case .bullroarerFailed(_, let reason): ("Bullroarer isn't ready", "\(reason) Your normal game isn't affected.")
+        default: nil
+        }
+    }
+
+    private var normalWords: (title: Message, detail: Message?) {
         switch phase {
         case .missing(.crossOverMissing): ("CrossOver wasn't found", "LOTRO is a Windows game and needs CrossOver to run.")
         case .missing(.bottleMissing): ("The LOTRO bottle wasn't found", "Choose the CrossOver bottle that has the game in it.")
@@ -50,6 +76,7 @@ struct Status: Equatable {
         case .offline: ("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.")
         case .patchServerSilent: ("LOTRO's patch server isn't answering", outage?.line ?? "The game wasn't changed. Try again in a few minutes.")
         case .error(let reason): ("Something went wrong", reason)
+        case .bullroarerNeeded, .downloadingBullroarer, .bullroarerFailed: ("Bullroarer", nil)
         }
     }
 
@@ -62,5 +89,9 @@ struct Status: Equatable {
         return parts.dropFirst().reduce(parts.first ?? "") { "\($0) \($1)" }
     }
 
-    var sentence: Message { words.detail.map { "\(words.title). \($0)" } ?? words.title }
+    var sentence: Message {
+        let (title, detail) = words
+        guard let detail else { return title }
+        return title.english.hasSuffix("?") ? "\(title) \(detail)" : "\(title). \(detail)"
+    }
 }

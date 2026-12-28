@@ -10,6 +10,12 @@ struct MainView: View {
             VStack(spacing: 0) {
                 HStack {
                     Text("News").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    if model.isBullroarer {
+                        Label("Bullroarer, SSG's test server", systemImage: "hammer.fill")
+                            .font(.callout.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(.orange.opacity(0.22), in: .capsule)
+                            .accessibilityElement(children: .combine)
+                    }
                     Spacer()
                     if let name = model.accountName {
                         Menu(name) { AccountMenu(model: model) }
@@ -35,6 +41,10 @@ struct MainView: View {
         .ignoresSafeArea()
         // The hidden title bar adds its own 28 points to the window.
         .frame(width: 900, height: 512)
+        .onChange(of: model.offersBullroarerDeletion, initial: true) {
+            // Not in the middle of drawing the window.
+            if model.offersBullroarerDeletion { Task { offerBullroarerDeletion(model) } }
+        }
     }
 }
 

@@ -99,6 +99,15 @@ import Testing
         #expect(parse(output).0 == .success(changed: true))
     }
 
+    /// As recorded with the live game's files and Bullroarer's patch server.
+    @Test func dataFromAnotherVersionIsTold() {
+        func reason(_ code: String) -> String? {
+            failure(parse(text("Checking files...files to patch: 0 bytes to download: 0", "File patching complete", "checking data...Data patch check failed result code: \(code)", "Failed to check data: Unknown result code: \(code)")).0)
+        }
+        #expect(reason("0x81930003") == PatchOutputParser.dataRefused.english)
+        #expect(reason("0x81930006")?.contains("0x81930006") == true)
+    }
+
     @Test func aPreviewReportsASelfPatchEvenIfItFailed() {
         #expect(parse(text("Self patch required.", "Checking files...Failed!"), mode: .filePreview).0 == .selfPatch)
         #expect(failure(parse(text("Self patch required.", "Checking files...Failed!")).0) != nil)

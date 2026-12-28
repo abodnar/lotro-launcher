@@ -69,6 +69,20 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         await #expect(throws: (any Error).self) { try await arguments(template: "-a {SUBSCRIPTION} --new {SOMETHING}") }
     }
 
+    /// Everything comes from its own settings, and nothing from the live servers.
+    @Test func startsBullroarerWithItsOwnSettings() async throws {
+        let data = try fixture("bullroarer/config.xml"), config = try await ServerClient(http: FakeHTTP { _ in (200, data) }).config(at: URL(string: "https://gls.lotro.com/c")!)
+        let world = World(id: "Bullroarer", statusURL: URL(string: "https://gls-bullroarer.lotro.com/s")!, chatServer: "64.37.178.50:2900")
+        let arguments = try runner().0.arguments(config: config, authServer: URL(string: "https://gls-bullroarer.lotro.com/auth")!, world: world, status: WorldStatus(loginServers: ["1.2.3.4:9000"], queueURLs: [], nowServing: 0),
+                                                 session: session, subscription: subscription, language: .english, client: .x64, resetDisplay: false)
+        #expect(Array(arguments[9...]) == [
+            "-a", "SUB 1", "-h", "1.2.3.4:9000", "--glsticketdirect", "TICKET", "--chatserver", "64.37.178.50:2900", "--rodat", "on", "--language", "English",
+            "--bugurl", "https://help.standingstonegames.com/hc/en-us/requests/new?ticket_form_id=438007&", "--gametype", "LOTRO",
+            "--authserverurl", "https://GLS-bullroarer.lotro.com/gls.authserver/service.asmx", "--glsticketlifetime", "21600",
+            "--supporturl", "https://tss.lotro.com/TSSTrowser/trowser.aspx", "--supportserviceurl", "https://tss.lotro.com/TSSTrowser/SubmitTicket.asmx",
+        ])
+    }
+
     @Test func recognisesWindowsProcesses() {
         #expect(detectGameProcess(["/bin/zsh", #"C:\Program Files (x86)\X\x64\LotroClient64.exe -a S --glsticketdirect T"#]) == .game)
         #expect(detectGameProcess([#"C:\X\lotroclient.exe -a S"#]) == .game)

@@ -50,6 +50,25 @@ import Testing
         #expect(throws: (any Error).self) { try install.windowsPath("a.exe") }
     }
 
+    /// As in a real bottle, which has the home folder as `y:` and the whole Mac as `z:`.
+    @Test func aFolderOutsideTheBottleIsReachedThroughItsDrives() throws {
+        let folder = try TemporaryFolder(), home = folder.url.appending(path: "Home"), drives = "Bottles/LOTRO/dosdevices"
+        try folder.write("", to: Self.wine)
+        try folder.write("", to: Self.game + "/patchclient.dll")
+        try folder.write("", to: "Home/Library/Bullroarer/Game/a.exe")
+        try folder.write("", to: drives + "/e::")
+        func link(_ name: String, to target: String) throws { try FileManager.default.createSymbolicLink(atPath: folder.url.appending(path: "\(drives)/\(name)").path, withDestinationPath: target) }
+        try link("c:", to: "../drive_c")
+        try link("d:", to: "/Volumes/Not There")
+        let install = try locate(folder).with(gameFolder: home.appending(path: "Library/Bullroarer/Game"))
+        #expect(throws: (any Error).self) { try install.windowsPath("a.exe") }
+        try link("z:", to: "/")
+        let inside = home.resolvingSymlinksInPath().pathComponents.dropFirst().joined(separator: "\\")
+        #expect(try install.windowsPath("x64/a.exe") == #"Z:\"# + inside + #"\Library\Bullroarer\Game\x64\a.exe"#)
+        try link("y:", to: home.path)
+        #expect(try install.windowsPath("x64/a.exe") == #"Y:\Library\Bullroarer\Game\x64\a.exe"#)
+    }
+
     @Test func readsTheLastPlayedWorld() {
         #expect(lastPlayedWorld(preferencesINI: "[Launcher]\r\nX=1\r\n[User_1]\r\nWorldName_1=Peregrin\r\nWorldName_2=Angmar\r\n") == "Peregrin")
         #expect(lastPlayedWorld(preferencesINI: "[User_1]\r\nWorldName_2=Angmar") == nil)

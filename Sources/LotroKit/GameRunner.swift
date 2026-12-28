@@ -35,6 +35,8 @@ public struct GameRunner: Sendable {
         // Split first, so a value containing a space stays one argument.
         let filled = try template.split(separator: " ").map { part -> String in
             if let value = values[String(part)] { return value }
+            // Bullroarer's template has these too, and its settings have their values.
+            if ["{BUGURL}", "{SUPPORTURL}", "{SUPPORTSERVICEURL}"].contains(part), let value = config["GameClient.Arg." + part.dropFirst().dropLast().lowercased()] { return value }
             guard !part.contains("{") else { throw ServerError(reason: "SSG changed how the game starts. Use the official launcher for now.") }
             return String(part)
         }

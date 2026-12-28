@@ -28,6 +28,17 @@ import Testing
         #expect(try parseNews(item(link)).isEmpty)
     }
 
+    /// As in Bullroarer's feed.
+    @Test func anItemWithoutALinkUsesTheOneInItsText() throws {
+        func feed(_ address: String) -> Data {
+            let text = "<p>The server is: <strong>Open</strong></p>\n<p><a href=\"\(address)\" target=\"_blank\">Read more.</a></p>>"
+            return Data("<rss><channel><item><title>T</title><description>\(XML.escape(text))</description><pubDate>Thu, 24 Dec 2026 08:00:00 -0800</pubDate></item></channel></rss>".utf8)
+        }
+        let news = try parseNews(feed("https://forums.lotro.com/a"))
+        #expect(news.map(\.link.absoluteString) == ["https://forums.lotro.com/a"] && news.first?.summary == "The server is: Open\nRead more.")
+        #expect(try parseNews(feed("http://forums.lotro.com/a")).isEmpty)
+    }
+
     @Test func somethingElseIsNotAFeed() {
         #expect(throws: (any Error).self) { try parseNews(Data("not xml".utf8)) }
     }

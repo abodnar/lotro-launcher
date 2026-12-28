@@ -17,7 +17,9 @@ There's no ready-made download because macOS blocks apps from the internet that 
 
 ## Testing
 
-`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `loading-screens`, `times`, `touchid` and `detect`.
+`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `bullroarer`, `test-server`, `loading-screens`, `times`, `touchid` and `detect`.
+
+`bullroarer` sets up the test server's game in a folder of its own, updates it twice and deletes it again. It downloads 47 GB. `test-server` shows whether the expired certificate is accepted. macOS is stricter inside an app, so also run it there: put the built `lotro-probe` into a copy of the finished app, in place of the launcher, and sign the copy again.
 
 To draw every state of the window:
 
@@ -94,6 +96,35 @@ An update of a game that lacks files counts as a repair, so it doesn't replace a
 - If a restored backup doesn't have the current language, the app uses one that it does have.
 - Only files that the old language's list has and the new one's doesn't are removed.
 
+## How Bullroarer behaves
+
+`BullroarerFiles` has the test server's game, `SharedSettings` looks after the settings that both games use, and `TestServerCertificate` decides about the expired certificate. In the app, `BullroarerWatch` knows whether the server is up. While Bullroarer is chosen, `LauncherModel` puts the normal game's services and state aside and uses Bullroarer's.
+
+- **Its server is asked by a loop of its own.** Nothing about the other worlds waits for it, and no answer from it changes them. It can be chosen only while the normal game is ready to play, so there's always something to go back to.
+- **It starts as a clone of the normal game without `client_*.dat` and `client_*.datx`.** Those come from Bullroarer's own list. The folder is in the launcher's own, which `y:` or `z:` in the bottle leads to. If no drive does, the launcher says so before the download.
+- **The files are complete before they go in, and then the patcher has to succeed.** Play is offered only after that, and only if no data file is missing.
+- **Result code 0x81930003** means that the patch server can't update this data. The launcher remembers that. Once `Game.Version` differs from the one that was downloaded, it offers the download again. The old data is deleted first, because both wouldn't fit on many disks.
+- Whatever was interrupted is taken up the next time Bullroarer is chosen. There are no backups of it, because everything can be downloaded again.
+- Its world and subscription aren't saved for the account, and signing in never starts it by itself.
+- Checking files, restoring, repairing program files, changing the language and the official launcher are for the normal game, so they're off while Bullroarer is chosen.
+
+If the app ends at some point, this is what's there afterwards:
+
+| When | What's on the disk | What happens next |
+| --- | --- | --- |
+| While the folder is made or the program files are cloned | A folder without a game, or an unfinished clone named `New` | Choosing Bullroarer asks about the download. The clone is made again |
+| During the download | The program files and a part of the download | Choosing it asks about the rest. After a week without another try, all of it is deleted |
+| While the data files go in, or during the update | Data that's marked as unfinished | Choosing it goes on with whichever is missing |
+| While old data is deleted | Data without a version | Choosing it asks about the new download |
+| During the deletion | The folder under a hidden name, `.Bullroarer deleted` | The next launch deletes the rest |
+| While Bullroarer is running | `Bullroarer Session`, with the normal settings | The next launch waits for the game to end, then puts them back |
+
+**Deleting.** The launcher deletes only the folder `Bullroarer` in its own folder. It has to be a real folder with the launcher's `state.json` in it, not a link, and must not have the normal game in it. A link inside is deleted itself, never what it leads to.
+
+**When it counts as closed.** Only a server that was seen open since the last question can close. It has to answer without its world for an hour, or not to answer at all for a day. Neither counts while this Mac is offline or no other world is up. A certificate that was refused never counts.
+
+**The settings.** Before each session, `UserPreferences.ini` and `lotro.keymap` are copied to `Bullroarer Session`. Bullroarer doesn't start if that fails. Afterwards they go back, and the ones that Bullroarer left are kept beside them in `Saved Game Settings`, for the last 10 sessions. So nothing is lost even if the normal game was played some other way in between. The normal game and the official launcher don't start from here until the settings are back. If the app gives up waiting for the game to appear, they're put back later, because it may still come. `PluginData` isn't covered.
+
 ## How accounts are saved
 
 - Each account has a folder in `Accounts`, named with a random ID, with its own Secure Enclave key, the encrypted password and the username. The user defaults have the last world and subscription of each, by that ID, and the account chosen last.
@@ -112,5 +143,7 @@ Everything is in `~/Library/Application Support/LOTRO Launcher`.
 - `Language Files` exists only while a language is being added.
 - `Repair Files` exists only while a repair is unfinished.
 - `Game Files.json` has the names of the data files that the game needs.
-- `Saved Game Settings` has copies of the game's `UserPreferences.ini`, each from before the first launch in another language. They name the account, so the diagnostic report leaves them out.
+- `Saved Game Settings` has copies of the game's `UserPreferences.ini`, each from before the first launch in another language, and those from before and after the last 10 sessions on Bullroarer. They name the account, so the diagnostic report leaves them out.
+- `Bullroarer` has the test server's game and downloads. Time Machine leaves it out.
+- `Bullroarer Session` exists only while someone plays there, or until the settings are back.
 - `Logs` has the activity log, the output of the last 10 patcher runs, and that of the last one that failed. To share them, use the diagnostic report, which takes your Mac username out of file paths.

@@ -25,7 +25,7 @@ struct SettingsView: View {
                     ForEach(GameLanguage.allCases, id: \.self) { Text($0.ownName).tag($0) }
                 } label: {
                     Text("Game language")
-                    Text("The news follows it. The launcher's own language is set in System Settings.")
+                    if model.isBullroarer { Text("Bullroarer is always in English.") } else { Text("The news follows it. The launcher's own language is set in System Settings.") }
                 }
                 .disabled(!model.canChangeLanguage)
             }
@@ -41,7 +41,7 @@ struct SettingsView: View {
                         guard ask("Check and repair the program files?", "LOTRO's patcher replaces those that are missing or wrong. To check sounds, maps and other game data, choose Check Game Files… in the Game menu.", confirm: "Repair", cancel: "Cancel") else { return }
                         Task { await model.repair() }
                     }
-                    .disabled(!model.phase.isSettled)
+                    .disabled(!model.phase.isSettled || model.isBullroarer)
                 }
             }
         }

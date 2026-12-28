@@ -18,7 +18,7 @@ What this project learned by watching the official software and testing on copie
     --bottle LOTRO --no-gui --no-update --wait --workdir <game folder> --cx-app C:\path\to\program.exe
 ```
 
-- The program must be a `C:\` path. `--workdir` is a Mac path.
+- The program must be a path that starts with a drive letter. CrossOver 26.2 takes any letter as it is, and looks for everything else on `C:`. The bottle's drives are the links in `dosdevices`: usually `y:` for the home folder and `z:` for the whole Mac. `--workdir` is a Mac path.
 - **CrossOver rewrites arguments.** One that names an existing file or folder is turned into a Windows path. The game folder has folders called `de` and `fr`, so `--language DE` reaches the program as `--language C:\...\DE`. `--no-convert` turns this off.
 - macOS holds this app answerable for what the game asks for. `scripts/build-app.sh` declares a reason for the microphone, the camera and the Documents folder. Without one, macOS aborts the request and the game hangs on a black screen. To check for that, run `sample` on `lotroclient64.exe` and look for `__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__`.
 - A Windows program holds the file that its output goes to open for as long as it runs. No other program does, apart from CrossOver's own, so that's how the app knows its own patcher. This was tested with CrossOver's `ping.exe`.
@@ -114,6 +114,29 @@ Compressed entries make up 72 to 99% of the landscape (`cell`), animation, 3D mo
 Changing back to English swapped `corestrings.dll` and nothing else.
 
 Started with `--language DE` and `--no-convert`, both clients opened `client_local_DE.dat` and noted `Current locale set to German_Germany.1252` in their log. That was without signing in, and with English there too.
+
+## Bullroarer, the test server
+
+- It has its own everything: `https://gls-bullroarer.lotro.com/GLS.DataCenterServer/Service.asmx` gives its world, sign-in, status, settings and patch server (`64.37.178.42:8015` in December 2026).
+- **Its patcher refuses the normal game's data**: `Data patch check failed result code: 0x81930003`. That's also so for the originals that a normal install starts from. It does update the program files, 15 of them with 25 MB.
+- It accepts the data files from its own list, `{URL.AkamaiDownloadURL}/{Game.Version}/en_highres_download_list.xml` with its own settings: 31 files, 46.6 GB.
+- Its argument template also has `{BUGURL}`, `{SUPPORTURL}` and `{SUPPORTSERVICEURL}`. The values are in its settings, under `GameClient.Arg`.
+- The items in its news feed have no link of their own, only one in their text.
+- **It most likely shares the normal game's settings.** `lotro.launcherconfig` names the same folder in Documents, and `lotroclient64.exe` has that name and `UserPreferences.ini` built in. This was read from the normal game's program, not seen in a real session. The program also has an option `prefs` for another settings file. It's untested, so the app doesn't use it.
+
+### Its certificate
+
+The certificate of `gls-bullroarer.lotro.com` expired on 30 April 2026. SSG has run a test since without replacing it. It's for `*.lotro.com`, and the live servers have a newer one with the same key.
+
+An expired certificate alone wouldn't be safe to accept: once it has expired, nobody has to say anymore that its key was stolen. But the live servers still use that key, with a certificate that's valid. Whoever had stolen it could pose as those as well, without any exception here. So the app accepts the expired one only if all of this holds:
+
+1. The host is exactly `gls-bullroarer.lotro.com`.
+2. Nothing else is wrong. Today macOS has to say that it has expired, and nothing else. An hour before it expired, the same certificates have to be fully valid for that name, up to a root that macOS trusts. The ones above it have to be valid today.
+3. Its key is the one that `gls.lotro.com` proves to have, in a connection that macOS has fully checked. This is asked each time. The key is never stored or built in, so once SSG changes it on the live servers, the old one is no good here either.
+
+If anything is missing, such as an answer from the live server, the connection is refused. A certificate that's valid goes the usual way, so nothing has to change when SSG replaces it. `TestServerCertificate.swift` does this, and only requests to the test server's services use it.
+
+Inside an app, macOS refuses such a certificate before the app is asked. `NSExceptionAllowsInsecureHTTPLoads` for that one host is the only setting that changed this in tests. `NSExceptionRequiresForwardSecrecy`, or giving the checked certificate another date, didn't. With that setting and without the app's own rule, the certificate was still refused, so it doesn't weaken the check by itself. It would also allow plain HTTP to that host, but every address goes through `secured`, which makes it HTTPS.
 
 ## Signing in and starting the game
 

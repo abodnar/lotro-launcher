@@ -111,11 +111,9 @@ struct GameDownloads: Sendable {
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
 
-        let files = Dictionary(wanted.map { ($0.md5, $0) }) { first, _ in first }.values.sorted { $0.size > $1.size }
-        let here = Dictionary(uniqueKeysWithValues: files.map { ($0.md5, size(of: staged($0))) })
-        let needed = files.reduce(0) { $0 + Int64($1.size - min(here[$1.md5] ?? 0, $1.size)) } + Self.spareSpace
+        let files = Self.different(wanted).sorted { $0.size > $1.size }, rest = remaining(wanted), needed = Int64(rest) + Self.spareSpace
         guard try freeSpace() >= needed else { throw ServerError(reason: tooFull(Int(needed))) }
-        note("Downloading \(name): \(files.count) files, \(wanted.reduce(0) { $0 + $1.size }) bytes, of which \(here.values.reduce(0, +)) are here already")
+        note("Downloading \(name): \(files.count) files, \(wanted.reduce(0) { $0 + $1.size }) bytes, of which \(rest) are still missing")
         let progress = SharedProgress(files.reduce(0) { $0 + $1.size }, onProgress)
         try await withThrowingTaskGroup(of: Void.self) { group in
             var waiting = files[...]
@@ -126,6 +124,17 @@ struct GameDownloads: Sendable {
             }
         }
         try Task.checkCancellation()
+    }
+
+    private static func different(_ files: [GameFile]) -> [GameFile] { Array(Dictionary(files.map { ($0.md5, $0) }) { first, _ in first }.values) }
+
+    /// How much of these isn't here yet, in bytes.
+    func remaining(_ files: [GameFile]) -> Int { Self.different(files).reduce(0) { $0 + $1.size - min(size(of: staged($1)), $1.size) } }
+
+    /// Deletes downloads that aren't for any of these, such as those of an older version.
+    func removeOthers(than files: [GameFile]) throws {
+        let wanted = Set(files.map(\.md5))
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? [] where !wanted.contains(name) { try FileManager.default.removeItem(at: staging.appending(path: name)) }
     }
 
     /// Takes a broken connection up again where it stopped.
