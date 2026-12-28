@@ -1,0 +1,44 @@
+# Working on the launcher
+
+Read [How LOTRO's launcher and patcher work](how-lotro-works.md) before changing anything about patching or signing in. It covers what isn't obvious from the code, and the rules that keep the game and account safe.
+
+## Building
+
+```
+swift test
+scripts/build-app.sh --install
+```
+
+The icon is made from the ring in your installed game, or is a plain one if the game isn't found. If the game is somewhere unusual, set `LOTRO_ICON` to its `icon.ico`.
+
+macOS asks for access to Documents again after each rebuild, unless the app is signed with a certificate. To make one for this Mac, run `scripts/make-signing-certificate.sh` once. The build script uses it from then on.
+
+There's no ready-made download because macOS blocks apps from the internet that aren't notarized by Apple, and because the icon belongs to the game.
+
+## Testing
+
+`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `loading-screens`, `times`, `touchid` and `detect`.
+
+To draw every state of the window:
+
+```
+SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
+```
+
+`BANNER` is optional. With it, the folder also gets `readme-light.png` and `readme-dark.png`, the pictures in the README. They're made smaller with `cwebp -q 92 -sharp_yuv`.
+
+## How updating behaves
+
+- If the patch server doesn't answer, or goes away during a check, the app stops the patcher and tries once more. It waits 30 seconds, or 2 minutes for a check that's still connected.
+- Once an update is changing the game, the app never stops it by itself. After 2 minutes without any progress, it offers **Stop and Try Again**.
+- A repair doesn't replace an older backup, in case the game was already broken.
+- **Ask before installing updates** downloads program files before asking, and can't see an update that changes only game data.
+- If SSG turns patching off (`DisablePatch` in its launcher settings), the app skips the check.
+- The pictures that the game shows while loading aren't part of the patcher's work. The app refreshes them in the background once the game is ready to play, and downloads only the ones that changed.
+
+## Files
+
+Everything is in `~/Library/Application Support/LOTRO Launcher`.
+
+- `Backups` is excluded from Time Machine. Its `state.json` records which copy is good, so don't delete it.
+- `Logs` has the activity log, the output of the last 10 patcher runs, and that of the last one that failed. To share them, use the diagnostic report, which takes your Mac username out of file paths.
