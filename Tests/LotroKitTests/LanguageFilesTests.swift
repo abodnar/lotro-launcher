@@ -149,7 +149,7 @@ final class FakeDownloads: Downloader, @unchecked Sendable {
         await #expect(throws: ServerError.self) { try await languageFiles().plan(from: .english, to: .german, config: config) }
     }
 
-    @Test(arguments: [Data("<html>".utf8), Data("<FileList></FileList>".utf8), Data(repeating: 0x20, count: LanguageFiles.longestList + 1)])
+    @Test(arguments: [Data("<html>".utf8), Data("<FileList></FileList>".utf8), Data(repeating: 0x20, count: GameDownloads.longestList + 1)])
     func aListThatCannotBeUsedStopsEverything(reply: Data) async throws {
         for language in [GameLanguage.english, .german] {
             let good = server.files
@@ -300,7 +300,7 @@ final class FakeDownloads: Downloader, @unchecked Sendable {
     }
 
     @Test func aFullDiskStopsItBeforeItStarts() async throws {
-        let plan = try await plan(), needed = Int64(plan.downloadSize) + LanguageFiles.spareSpace
+        let plan = try await plan(), needed = Int64(plan.downloadSize) + GameDownloads.spareSpace
         let asked = server.requests.count
         await #expect(throws: ServerError.self) { try await languageFiles(freeSpace: needed - 1).install(plan) { _ in } }
         #expect(server.requests.count == asked)

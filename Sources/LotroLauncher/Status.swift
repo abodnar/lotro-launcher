@@ -38,12 +38,28 @@ struct Status: Equatable {
         case .playing: ("LOTRO is running", "Have fun.")
         case .downloadingLanguage(let language, _, _): ("Downloading \(language)", nil)
         case .languageFailed(let language, let reason): ("\(language) wasn't added", "\(reason) The game is still in \(gameLanguage).")
+        case .checkingFiles(_, _, isAfterRepair: false): ("Checking the game files", nil)
+        case .checkingFiles: ("Checking the new files", nil)
+        case .filesInOrder: ("No damage found", "Sounds, maps, text and game logic can only be checked partly. If something still seems wrong, you can replace files anyway.")
+        case .filesBroken(let damage): (damage.missing.isEmpty ? "Some game files are damaged" : "Some game files are missing", Self.explain(damage))
+        case .downloadingFiles: ("Downloading game files", nil)
+        case .repairFailed(let reason): ("The game wasn't repaired", "\(reason) The game files are as they were.")
+        case .repaired: ("The game is repaired", "The new files are up to date and were checked.")
         case .busy(let process): ("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…", nil)
         case .offline where serversAreDown: (outage?.title ?? "", outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.")
         case .offline: ("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.")
         case .patchServerSilent: ("LOTRO's patch server isn't answering", outage?.line ?? "The game wasn't changed. Try again in a few minutes.")
         case .error(let reason): ("Something went wrong", reason)
         }
+    }
+
+    private static func explain(_ damage: FileDamage) -> Message {
+        var parts: [Message] = []
+        if !damage.missing.isEmpty { parts.append("Missing: \(DataKind.names(DataKind.of(damage.missing))).") }
+        if !damage.damaged.isEmpty { parts.append("Damaged: \(DataKind.names(DataKind.of(damage.damaged))).") }
+        if let size = damage.downloadSize { parts.append("The repair downloads \(bytes: size) and makes a backup first.") }
+        if let problem = damage.problem { parts.append(problem) }
+        return parts.dropFirst().reduce(parts.first ?? "") { "\($0) \($1)" }
     }
 
     var sentence: Message { words.detail.map { "\(words.title). \($0)" } ?? words.title }

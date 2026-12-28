@@ -25,6 +25,8 @@ public struct BackupStore: Sendable {
         public var kept: Record?
         /// True once an unfinished attempt may have touched the game. `pending` is then the only good copy.
         public var gameMayHaveChanged = false
+        /// Data files that a repair replaced and nobody has checked since.
+        public var unchecked: [String]?
         public init() {}
     }
 
@@ -96,6 +98,7 @@ public struct BackupStore: Sendable {
             try save(state)
             made = try clone(now)
             made?.predatesRepair = isRepair
+            note("Backup made")
             state.pending = made
         }
         state.activity = .updating
@@ -103,6 +106,44 @@ public struct BackupStore: Sendable {
             if let made { remove(made) }
             throw error
         }
+    }
+
+    /// Swaps in a copy of the game that `change` has worked on, so there's never a game with only some of the changes in it.
+    /// From just before that until an update succeeds, the game counts as damaged. `unchecked` names what was replaced.
+    func replaceGame(now: Date, unchecked: [String], change: (_ copy: URL) throws -> Void) throws {
+        let before = try current()
+        guard before.activity != .restoring else { throw BackupError.restoreUnfinished }
+        // The records must exist before the first clone does. Until the swap, this one isn't in them, so that a crash gets it deleted.
+        try save(before)
+        let copy = try clone(now)
+        defer { remove(copy) }
+        try change(location(of: copy))
+        var state = before
+        if state.pending == nil, !state.gameMayHaveChanged {
+            state.pending = try clone(now)
+            state.pending?.predatesRepair = true
+            note("Backup made")
+        }
+        (state.activity, state.gameMayHaveChanged, state.unchecked) = (.damaged, true, unchecked)
+        do {
+            try save(state)
+            try willTake(.swap)
+            try Self.swap(gameFolder, location(of: copy))
+        } catch {
+            // Nothing was changed, so nothing has to be put right.
+            try save(before)
+            if before.pending == nil, let made = state.pending { remove(made) }
+            throw error
+        }
+        note("Files replaced: \(unchecked.joined(separator: ", "))")
+    }
+
+    /// Whatever a repair replaced has been checked by now.
+    func forgetUnchecked() throws {
+        var state = try current()
+        guard state.unchecked != nil else { return }
+        state.unchecked = nil
+        try save(state)
     }
 
     public func record(_ outcome: Outcome) throws {
@@ -193,6 +234,7 @@ public struct BackupStore: Sendable {
         if state.pending == record { state.pending = nil } else { state.kept = nil }
         state.activity = .idle
         state.gameMayHaveChanged = false
+        state.unchecked = nil
         try save(state)
         note("Backup from \(timestamp(record.date)) restored")
         remove(record)
@@ -209,7 +251,6 @@ public struct BackupStore: Sendable {
             let copy = parent.appending(path: gameFolder.lastPathComponent)
             guard clonefile(gameFolder.path, copy.path, 0) == 0 else { throw Self.systemError() }
             let record = Record(folder: name, inode: try Self.inode(of: copy), date: now)
-            note("Backup made")
             return record
         } catch {
             try? FileManager.default.removeItem(at: parent)

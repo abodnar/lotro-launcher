@@ -53,6 +53,14 @@ extension LauncherServices {
 
         let languages = LanguageFiles(server: URLSessionDownloader(), processes: processes, gameFolder: install.gameFolder, staging: folder.appending(path: "Language Files"),
                                       backups: backups, freeSpace: { try freeSpace(on: folder) }, note: note, pause: pause)
+        let data = GameData(server: URLSessionDownloader(), processes: processes, gameFolder: install.gameFolder, staging: folder.appending(path: "Repair Files"),
+                            records: folder.appending(path: "Game Files.json"), backups: backups, freeSpace: { try freeSpace(on: folder) }, note: note, pause: pause)
+        /// The Mac would go to sleep in the middle of something long.
+        @Sendable func awake<Output>(_ reason: String, _ work: () async throws -> Output) async rethrows -> Output {
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: reason)
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            return try await work()
+        }
         let preferences = URL.documentsDirectory.appending(path: "The Lord of the Rings Online/UserPreferences.ini")
 
         return LauncherServices(
@@ -77,13 +85,18 @@ extension LauncherServices {
                     status: request.status, session: request.session, subscription: request.subscription, onPosition: onPosition)
             },
             preview: { try await updater($0, $1).preview() },
-            update: { try await updater($0, $1).update(isRepair: $2, onProgress: $3) },
+            update: {
+                data.rememberFiles()
+                // A game that lacks files mustn't replace a good backup.
+                return try await updater($0, $1).update(isRepair: $2 || data.hasLostFiles($1), onProgress: $3)
+            },
             restore: { try await updater("", .english).restore() },
             backupState: { try backups.current() },
             recover: { try updater("", .english).recover() },
             expireBackup: {
                 try updater("", .english).expireBackup(now: .now)
                 try languages.expireDownloads(now: .now)
+                try data.expireDownloads(now: .now)
             },
             stopSilentPatcher: { try await updater("", .english).stopSilentPatcher() },
             stopStuckPatcher: { try updater("", .english).stopStuckPatcher() },
@@ -107,14 +120,21 @@ extension LauncherServices {
             installedLanguages: { GameLanguage.installed(in: install.gameFolder) },
             planLanguage: { try await languages.plan(from: $0, to: $1, config: $2) },
             installLanguage: { plan, onProgress in
-                // The Mac would go to sleep in the middle of a long download.
-                let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a game language")
-                defer { ProcessInfo.processInfo.endActivity(activity) }
-                try await languages.install(plan, onProgress: onProgress)
+                try await awake("Downloading a game language") { try await languages.install(plan, onProgress: onProgress) }
             },
             isLanguagePatched: { languages.isPatched($0) },
             removeOldLanguage: { try languages.remove($0) },
             savePreferences: { try saveCopy(ofPreferences: preferences, before: $0, in: folder.appending(path: "Saved Game Settings"), now: .now) },
+            missingFiles: { await data.missing($0, $1) },
+            checkFiles: { names, language, config, onProgress in
+                try await awake("Checking the game files") { try await data.check(names, language, config, onProgress: onProgress) }
+            },
+            planRepair: { try await data.plan($0, $1, $2) },
+            repairChoices: { try await data.plans($0, $1) },
+            installRepair: { plan, onProgress in
+                try await awake("Downloading game files") { try await data.install(plan, onProgress: onProgress) }
+            },
+            finishRepair: { try data.finishRepair() },
             allowNotifications: { await Notifications.live.allow() },
             notify: { await Notifications.live.post($0.shown, $1.shown) },
             now: { .now },

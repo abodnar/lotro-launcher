@@ -277,6 +277,87 @@ func languageClone(_ language: GameLanguage, cache: URL) async throws {
     print("Patcher left running:", try SystemProcessRunner().gameProcess())
 }
 
+/// Damages one data file of a throwaway clone, and repairs it with the app's own code and the real patcher. In the end, that file is deleted.
+/// SSG's originals are taken from `originals` if they're there by name, and downloaded otherwise. They're only read.
+func repairClone(_ name: String, originals: URL?) async throws {
+    let http = URLSessionHTTP(), files = FileManager.default, clock = ContinuousClock()
+    let center = try await ServerClient(http: http).datacenter(), config = try await ServerClient(http: http).config(at: center.configURL)
+    let (install, clone, work, before) = try cloneGame()
+    defer { try? files.removeItem(at: work) }
+    let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }, note: @Sendable (String) -> Void = { print("  [log]", $0) }
+    let processes = SystemProcessRunner(), backups = BackupStore(gameFolder: clone, storage: work.appending(path: "Backups"), note: note), language = GameLanguage.english
+    let data = GameData(server: URLSessionDownloader(), processes: processes, gameFolder: clone, staging: work.appending(path: "Repair Files"), records: work.appending(path: "Game Files.json"),
+                        backups: backups, freeSpace: { try freeSpace(on: work) }, note: note, pause: pause)
+    let updater = Updater(install: GameInstall(wine: install.wine, bottleName: install.bottleName, gameFolder: clone), patchServer: center.patchServer, language: language,
+                          processes: processes, backups: backups, logFolder: work.appending(path: "Logs"), note: note, pause: pause)
+    func check(_ names: [String]? = nil) async throws -> GameDataReport { try await data.check(names, language, config) { _, _ in } }
+    func timed<T>(_ step: String, _ run: () async throws -> T) async rethrows -> T {
+        let start = clock.now, result = try await run()
+        print("\(step):", result, "after", (clock.now - start).formatted(.units(allowed: [.seconds])))
+        return result
+    }
+
+    _ = await timed("Missing in the clone") { await data.missing(language, config) }
+    _ = try await timed("All files of the clone") { try await check() }
+    let file = clone.appending(path: name), handle = try FileHandle(forUpdating: file)
+    try handle.seek(toOffset: 0x160)
+    let root = (try handle.read(upToCount: 4) ?? Data()).reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+    try handle.seek(toOffset: root)
+    try handle.write(contentsOf: Data(count: 2460))
+    try handle.close()
+    let report = try await timed("Its first table filled with zeros") { try await check([name]) }
+    guard !report.damaged.isEmpty else { throw ProbeError(description: "The damage wasn't found.") }
+
+    let plan = try await data.plan(report.damaged, language, config)
+    print("To replace: \(plan.names), \(plan.downloadSize) bytes")
+    for (name, place) in data.waitingPlaces(plan) {
+        guard let original = originals?.appending(path: name), files.fileExists(atPath: original.path) else { continue }
+        try files.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.copyItem(at: original, to: place)
+    }
+    let old = try listing(clone)
+    _ = try await timed("Replaced") { try await data.install(plan) { _ in } }
+    let new = try listing(clone)
+    print("Other files changed:", old.filter { new[$0.key] != $0.value }.keys.map { URL(filePath: $0).lastPathComponent }.filter { !plan.names.contains($0) && $0 != clone.lastPathComponent })
+    print("If the app ended now:", try backups.recover())
+    _ = try await timed("Update") { try await updater.update(isRepair: true) { _ in } }
+    _ = await timed("Missing") { await data.missing(language, config) }
+    _ = try await timed("New files") { try await check(plan.names) }
+    try data.finishRepair()
+    print("Backups:", try backups.current())
+    _ = try await timed("Second run") { try await updater.update { _ in } }
+    _ = try await timed("All files") { try await check() }
+
+    try files.removeItem(at: file)
+    _ = try await timed("Update without \(name)") { try await updater.update(isRepair: data.hasLostFiles(language)) { _ in } }
+    _ = await timed("Missing") { await data.missing(language, config) }
+    print("Live folder unchanged:", try listing(install.gameFolder) == before)
+    print("Patcher left running:", try processes.gameProcess())
+}
+
+/// Reads the data files in a folder, or else the installed game's, and changes nothing.
+func checkFiles(in folder: URL?) async throws {
+    let folder = try folder ?? findGame().gameFolder, processes = SystemProcessRunner(), clock = ContinuousClock(), start = clock.now
+    func guardGame() throws { guard try processes.gameProcess() == .none else { throw ProbeError(description: "Close the game and the official launcher first.") } }
+    try guardGame()
+    let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("client_") && ["dat", "datx"].contains($0.pathExtension) }
+    let damaged = await withTaskGroup(of: String.self) { group in
+        var waiting = files.sorted { $0.path < $1.path }[...], damaged = 0
+        func next() { if let file = waiting.popFirst() { group.addTask { "\(file.lastPathComponent): \(describeDataFile(file))" } } }
+        for _ in 0..<4 { next() }
+        for await line in group {
+            print(line)
+            if line.contains("DAMAGED") { damaged += 1 }
+            next()
+        }
+        return damaged
+    }
+    try guardGame()
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    print("\(files.count) files, \(damaged) damaged,", (clock.now - start).formatted(.units(allowed: [.seconds])), "and at most \(usage.ru_maxrss >> 20) MB of memory")
+}
+
 do {
     switch CommandLine.arguments.dropFirst().first {
     case "worlds":
@@ -339,9 +420,13 @@ do {
             throw ProbeError(description: "Name a language, de or fr, and a folder to keep the downloads in.")
         }
         try await languageClone(language, cache: URL(filePath: cache))
+    case "repair-clone":
+        guard let name = CommandLine.arguments.dropFirst(2).first, name.wholeMatch(of: /client_\w+\.datx?/) != nil else { throw ProbeError(description: "Name a data file, such as client_cell_6.dat.") }
+        try await repairClone(name, originals: CommandLine.arguments.dropFirst(3).first.map { URL(filePath: $0) })
+    case "check-files": try await checkFiles(in: CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) })
     case "detect":
         while true { print(try SystemProcessRunner().gameProcess()); try await Task.sleep(for: .seconds(1)) }
-    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | loading-screens | times | touchid | detect")
+    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | repair-clone <file> [folder] | check-files [folder] | loading-screens | times | touchid | detect")
     }
 } catch LoginError.rejected {
     // The server's message could repeat the username.

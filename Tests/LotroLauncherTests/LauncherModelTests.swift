@@ -70,6 +70,15 @@ final class Outside: @unchecked Sendable {
     /// Runs in the middle of a language download.
     var duringLanguage: @Sendable () async throws -> Void = {}
     var preferencesFail = false
+    /// The data files that are missing after each update.
+    var missing: [[String]] = [[]]
+    /// What each look at the data files finds.
+    var reports = [GameDataReport()]
+    var checkError: (any Error)?
+    var planError: (any Error)?
+    var repairError: (any Error)?
+    /// Runs in the middle of reading or downloading data files.
+    var duringFiles: @Sendable () async throws -> Void = {}
     /// Whether the patcher really changes the language. It says so either way.
     var patcherKnowsLanguage = true
 
@@ -200,6 +209,28 @@ struct FakeCredentials: CredentialStore {
                 outside.note("save preferences before \($0)")
                 if outside.preferencesFail { throw CocoaError(.fileWriteNoPermission) }
             },
+            missingFiles: { _, _ in outside.next(\.missing) },
+            checkFiles: { names, language, _, onProgress in
+                outside.note("check \(names?.joined(separator: " ") ?? "all")" + (language == .english ? "" : " \(language)"))
+                onProgress(5, 10)
+                try await outside.duringFiles()
+                if let error = outside.checkError { throw error }
+                return outside.next(\.reports)
+            },
+            planRepair: { names, _, _ in
+                outside.note("plan \(names.joined(separator: " "))")
+                if let error = outside.planError { throw error }
+                return RepairTests.plan(names)
+            },
+            repairChoices: { _, _ in [RepairTests.plan(["client_sound.dat"]), RepairTests.plan(["client_map_1.dat"])] },
+            installRepair: { plan, onProgress in
+                outside.note("replace \(plan.names.joined(separator: " "))")
+                onProgress(5)
+                try await outside.duringFiles()
+                if let error = outside.repairError { throw error }
+                (outside.backup.activity, outside.backup.gameMayHaveChanged, outside.backup.unchecked) = (.damaged, true, plan.names)
+            },
+            finishRepair: { outside.note("finish repair"); outside.backup.unchecked = nil },
             allowNotifications: {
                 outside.note("ask to notify")
                 await outside.whileAskingToNotify()

@@ -32,6 +32,13 @@ import Testing
             ("language", .downloadingLanguage(.german, done: 1_200_000_000, total: 4_616_670_872)), ("language-checking", .downloadingLanguage(.german, done: 1, total: 1)),
             ("language-space", .languageFailed(.german, "There isn't enough free space. \(GameLanguage.german) needs \(bytes: 9_620_000_000) while it's being added.")),
             ("language-failed", .languageFailed(.german, Message(URLError(.networkConnectionLost)))), ("language-unproven", .languageFailed(.german, LauncherModel.notPatched(.german))),
+            ("files-checking", .checkingFiles(done: 12_400_000_000, total: 47_100_000_000, isAfterRepair: false)), ("files-rechecking", .checkingFiles(done: 1_400_000_000, total: 6_200_000_000, isAfterRepair: true)),
+            ("files-fine", .filesInOrder), ("files-damaged", .filesBroken(FileDamage(damaged: ["client_cell_6.dat"], downloadSize: 144_703_488))),
+            ("files-damaged-long", .filesBroken(FileDamage(damaged: ["client_highres.dat", "client_sound.dat", "client_local_English.dat", "client_anim.dat", "client_mesh.dat"], downloadSize: 30_000_000_000))),
+            ("files-missing", .filesBroken(FileDamage(missing: ["client_mesh.dat", "client_mesh_aux_1.datx"], downloadSize: 5_964_300_288))),
+            ("files-missing-offline", .filesBroken(FileDamage(missing: ["client_mesh.dat"], problem: Message(URLError(.notConnectedToInternet))))),
+            ("files-downloading", .downloadingFiles(done: 1_200_000_000, total: 5_964_300_288)), ("files-repaired", .repaired),
+            ("files-failed", .repairFailed("There isn't enough free space. The repair needs \(bytes: 10_960_000_000) while it's running.")), ("files-interrupted", .updateFailed("The last repair didn't finish. Try again to go on with it.")),
         ]
         let tests = LauncherModelTests()
         tests.outside.backup.kept = .init(folder: "f", inode: 1, date: .now)
@@ -59,7 +66,7 @@ import Testing
             try await draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "settings-\(appearance == .aqua ? "light" : "dark").png"))
         }
         try await drawAccounts(in: folder)
-        try await drawLanguageQuestion(in: folder)
+        try await drawQuestions(in: folder)
         try await drawWorldStatus(in: folder)
         if BannerView.sample != nil { try await drawForReadme(model, in: folder) }
     }
@@ -88,27 +95,33 @@ import Testing
         }
     }
 
-    private func drawLanguageQuestion(in folder: URL) async throws {
+    private func drawQuestions(in folder: URL) async throws {
         let file = try #require(GameFile(listed: "client_local_DE.dat", from: #"\client_local_DE.dat"#, size: 4_616_670_872, md5: String(repeating: "0", count: 32),
                                          base: URL(string: "http://installer.lotro.com/")!, language: .german))
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let question = languageQuestion(LanguagePlan(from: .english, to: .german, files: [file], missing: [file], leftovers: [], mark: nil))
-            let window = question.window
-            window.appearance = NSAppearance(named: appearance)
-            question.layout()
-            // It takes on the appearance only once it's on a screen.
-            window.setFrameOrigin(CGPoint(x: -5000, y: -5000))
-            window.orderBack(nil)
-            defer { window.close() }
-            try await Task.sleep(for: .milliseconds(250))
-            let view = try #require(window.contentView), panel = NSBox(frame: view.bounds)
-            // The panel's own background isn't part of the view.
-            (panel.boxType, panel.borderWidth, panel.fillColor) = (.custom, 0, .windowBackgroundColor)
-            view.addSubview(panel, positioned: .below, relativeTo: view.subviews.first)
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try write(bitmap, to: folder.appending(path: "language-question-\(appearance == .aqua ? "light" : "dark").png"))
+            let sizes = [("client_sound.dat", 8_189_378_560), ("client_map_1.dat", 162_529_280), ("client_highres.dat", 13_485_736_960)]
+            let choices = sizes.compactMap { name, size in GameFile(data: name, from: #"\"# + name, size: size, md5: String(repeating: "0", count: 32), base: URL(string: "http://installer.lotro.com/")!) }.map { RepairPlan(files: [$0]) }
+            let language = languageQuestion(LanguagePlan(from: .english, to: .german, files: [file], missing: [file], leftovers: [], mark: nil))
+            for (name, question) in [("language", language), ("replace", replaceQuestion(choices).question)] { try await draw(question, appearance, to: folder.appending(path: "\(name)-question-\(appearance == .aqua ? "light" : "dark").png")) }
         }
+    }
+
+    private func draw(_ question: NSAlert, _ appearance: NSAppearance.Name, to file: URL) async throws {
+        let window = question.window
+        window.appearance = NSAppearance(named: appearance)
+        question.layout()
+        // It takes on the appearance only once it's on a screen.
+        window.setFrameOrigin(CGPoint(x: -5000, y: -5000))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(250))
+        let view = try #require(window.contentView), panel = NSBox(frame: view.bounds)
+        // The panel's own background isn't part of the view.
+        (panel.boxType, panel.borderWidth, panel.fillColor) = (.custom, 0, .windowBackgroundColor)
+        view.addSubview(panel, positioned: .below, relativeTo: view.subviews.first)
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try write(bitmap, to: file)
     }
 
     /// The states of a chosen world that isn't simply online.

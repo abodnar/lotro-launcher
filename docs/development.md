@@ -17,7 +17,7 @@ There's no ready-made download because macOS blocks apps from the internet that 
 
 ## Testing
 
-`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `loading-screens`, `times`, `touchid` and `detect`.
+`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `loading-screens`, `times`, `touchid` and `detect`.
 
 To draw every state of the window:
 
@@ -62,6 +62,31 @@ SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 - If SSG turns patching off (`DisablePatch` in its launcher settings), the app skips the check.
 - The pictures that the game shows while loading aren't part of the patcher's work. The app refreshes them in the background once the game is ready to play, and downloads only the ones that changed.
 
+## How checking and repairing the game's data behaves
+
+`GameData` does the work, `DataFileReader` reads one file, and `BackupStore.replaceGame` swaps the new files in.
+
+- A check holds the same lock as an update, and needs the game, its launcher and the patcher to be closed. It reads with `pread`, because a mapped file that shrinks, or a bad spot on the disk, would crash the app.
+- A check must never call a healthy file damaged. After changing the reader, run `lotro-probe check-files` on an installed game.
+- Only `client_*.dat` and `client_*.datx` files at the top of the game folder are ever replaced, and only as whole sets. The sets come from the names in SSG's list. If the list has a data file that can't be used, none of the list is.
+- Downloads wait in `Repair Files` until all of them match the list. They stay there until the replaced files are up to date and checked, so another try doesn't download them again.
+- **The game folder is swapped as a whole.** The new files go into a clone of it, which then trades places with the game in one step. So there's never a game with only a part of a set.
+- From just before the swap, `state.json` says that the game is damaged, and `unchecked` names the replaced files. That lasts until the patcher has succeeded and they've been read again.
+
+If the app ends at some point, this is what the next launch finds:
+
+| When | What's in the game folder | What the next launch does |
+| --- | --- | --- |
+| During a check | The old files | Opens as usual |
+| During the download, or while the clone is prepared | The old files | Opens as usual, and deletes the clone. Another repair takes up the download |
+| After the backup, before the swap | The old files, marked as unfinished | Says that the repair didn't finish. **Try Again** updates and checks, finds the damage and offers the repair again |
+| After the swap, or during the update | SSG's originals, marked as unfinished | Says the same. **Try Again** finishes the repair |
+| After the update, before the check | Up-to-date files, not checked yet | Checks them before it offers Play |
+
+**Missing files.** The patcher reports success without some data files, so the app looks for them after every update and before it offers Play. It gets the names from SSG's list for the language, which it asks for once per game version and keeps in `Game Files.json`. If the list doesn't come within 10 seconds, the files that were there after the last good update have to be there. The high-resolution files are optional only if SSG's settings don't have `GameClient.AlwaysPatchHighRes` turned on and the game never had any of them.
+
+An update of a game that lacks files counts as a repair, so it doesn't replace an older backup.
+
 ## How changing the language behaves
 
 - Downloads wait in `Language Files` until all of them are there and match SSG's list. Only then do they go into the game folder, where nothing is overwritten. Unfinished ones are deleted after a week.
@@ -85,5 +110,7 @@ Everything is in `~/Library/Application Support/LOTRO Launcher`.
 - `Accounts` has the saved logins. Nothing in it can be used on another Mac.
 - `Backups` is excluded from Time Machine. Its `state.json` records which copy is good, so don't delete it.
 - `Language Files` exists only while a language is being added.
+- `Repair Files` exists only while a repair is unfinished.
+- `Game Files.json` has the names of the data files that the game needs.
 - `Saved Game Settings` has copies of the game's `UserPreferences.ini`, each from before the first launch in another language. They name the account, so the diagnostic report leaves them out.
 - `Logs` has the activity log, the output of the last 10 patcher runs, and that of the last one that failed. To share them, use the diagnostic report, which takes your Mac username out of file paths.

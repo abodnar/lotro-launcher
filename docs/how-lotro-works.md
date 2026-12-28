@@ -51,7 +51,7 @@ C:\windows\syswow64\rundll32.exe patchclient.dll,Patch
   - A patch or download server that goes silent prints nothing.
 - **It changes the game only between `files to patch:` and `File patching complete`, and after `data patches:`.** Until then it can be stopped safely. After that, stop it only if the person asks. It recovered from being killed there in tests, and there's a backup.
 - Files come over plain HTTP from `akamai.lotro.com`. If that server fails, the patcher prints `Failed!` and ends by itself.
-- Deleted program files are restored. Whether damage inside the `.dat` files is repaired is unknown. The official launcher's repair seems to delete those files and download them again.
+- Deleted program files are restored. Data files aren't: see [Data files](#data-files).
 
 Progress, as recorded from real updates in `Tests/LotroKitTests/Fixtures/patcher`:
 
@@ -71,6 +71,29 @@ The patcher's own log messages, `Removing [...` and `Renaming [...`, can land in
 - After the patcher was killed during the steps or the downloads, the next run finished the update with the same result.
 
 The patcher leaves the game's loading screens alone. The official launcher fetches those listed at `URL.DownloadFilesList`. The servers send an `ETag` with each picture, so unchanged ones can be skipped.
+
+## Data files
+
+The game's data is in 31 files, `client_*.dat` and `client_*.datx`, 47 GB in all.
+
+- **The patcher doesn't notice damage.** With a data file damaged, emptied or deleted, it reported success. Only heavy damage made it fail, without naming a file.
+- **It brings SSG's originals up to date.** A file from the download list, put in place of the installed one, had the same entries as before once the patcher was done.
+- **Files belong together in sets**: `client_mesh.dat` with `client_mesh_aux_1.datx`, and the same for `surface`, `sound` and `highres`. With only one file of a set replaced, the patcher printed `Failed to check data: Unknown result code: 0x81930006`, **deleted the whole set** and ended with 0. The next run reported success without them.
+- SSG's checksums are those of the originals. Most installed files differ from them, so they can't show damage.
+
+How a file is built, with all numbers little-endian and 4 bytes long:
+
+- At 0x140 is 0x5442, at 0x144 the block size, at 0x148 the size of the file, and at 0x160 the place of the first table.
+- A table has 2,460 bytes: 8 unknown ones, 62 pairs of size and place for the tables below it, the number of entries (up to 61) at 504, and 32 bytes for each entry from 508. Without tables below it, the first place is 0. Otherwise there's one more of them than entries.
+- An entry has its policy, ID, place, size, time, version, size of its first block, and an unknown number.
+- An entry's data starts with the number of further pieces and 4 unknown bytes. The end of the first block lists the size and place of each piece.
+- With the lowest bit of the policy set, the data is compressed: the unpacked size, then zlib, which has a checksum.
+- Most other entries start with their own ID. In `client_general.dat` it's three quarters of them, and in `client_anim.dat` less than half.
+- IDs from 0xffff0000 are for bookkeeping. 0xffff0005 has an ID that the files of a set share, the file's number in it, and how many there are.
+
+Compressed entries make up 72 to 99% of the landscape (`cell`), animation, 3D model (`mesh`) and texture files. Sounds, maps, text, game logic and general data have none. There, only a wrong size, a broken table, entries that don't fit, or IDs missing from most entries can be noticed.
+
+`lotro-probe repair-clone client_cell_6.dat` damages that file in a clone of the game and repairs it with the real patcher. Name a folder to take SSG's originals from there.
 
 ## Languages
 

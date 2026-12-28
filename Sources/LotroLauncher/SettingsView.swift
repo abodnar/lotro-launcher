@@ -36,9 +36,9 @@ struct SettingsView: View {
                 }
                 Toggle("Load game logic ahead of time", isOn: $settings.preCache)
                 Toggle("Reset display settings on next launch", isOn: $settings.resetDisplayOnce)
-                LabeledContent("Repair game files") {
+                LabeledContent("Repair program files") {
                     Button("Repair…") {
-                        guard ask("Check and repair the game files?", "LOTRO's patcher replaces program files that are missing or wrong.", confirm: "Repair", cancel: "Cancel") else { return }
+                        guard ask("Check and repair the program files?", "LOTRO's patcher replaces those that are missing or wrong. To check sounds, maps and other game data, choose Check Game Files… in the Game menu.", confirm: "Repair", cancel: "Cancel") else { return }
                         Task { await model.repair() }
                     }
                     .disabled(!model.phase.isSettled)

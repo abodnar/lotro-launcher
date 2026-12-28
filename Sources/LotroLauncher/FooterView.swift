@@ -41,7 +41,7 @@ struct FooterView: View {
         case .playing: message {}
         case .downloadingLanguage(let language, let done, let total):
             HStack(spacing: 16) {
-                LanguageProgressView(language: language, done: done, total: total)
+                DownloadProgressView(title: "Downloading \(language)", done: done, total: total)
                 Button("Cancel") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
             }
         case .languageFailed:
@@ -49,8 +49,42 @@ struct FooterView: View {
                 Button("Not Now") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
                 action("Try Again") { await model.retry() }
             }
+        case .checkingFiles(let done, let total, let isAfterRepair):
+            HStack(spacing: 16) {
+                DownloadProgressView(title: model.status.words.title, done: done, total: total, detail: "\(bytes: done) of \(bytes: total)")
+                if !isAfterRepair { cancelFiles }
+            }
+        case .downloadingFiles(let done, let total):
+            HStack(spacing: 16) {
+                DownloadProgressView(title: model.status.words.title, done: done, total: total)
+                cancelFiles
+            }
+        case .filesInOrder:
+            message {
+                Button("Replace Files…") { replaceFiles(model) }.controlSize(.large)
+                action("Done") { await model.leaveFiles() }
+            }
+            .background { escape }
+        case .filesBroken(let damage):
+            message {
+                if damage.missing.isEmpty { notNow } else if model.hasBackup { Button("Restore Backup…") { restoreBackup(model) }.controlSize(.large) }
+                action(damage.downloadSize == nil ? "Try Again" : "Repair") { await model.repairFiles() }
+            }
+        case .repairFailed:
+            message {
+                notNow
+                action("Try Again") { await model.retry() }
+            }
+        case .repaired: message { action("Done") { await model.leaveFiles() } }.background { escape }
         case .offline, .patchServerSilent, .error: message { action("Try Again") { await model.retry() } }
         }
+    }
+
+    private var cancelFiles: some View { Button("Cancel") { model.cancelFiles() }.controlSize(.large).keyboardShortcut(.cancelAction) }
+    private var notNow: some View { Button("Not Now") { Task { await model.leaveFiles() } }.controlSize(.large).keyboardShortcut(.cancelAction) }
+    /// A button can have only one key, and Done already has Return.
+    private var escape: some View {
+        Button("") { Task { await model.leaveFiles() } }.keyboardShortcut(.cancelAction).opacity(0).focusable(false).accessibilityHidden(true)
     }
 
     private var waiting: some View {
@@ -191,22 +225,24 @@ private struct SubscriptionView: View {
     }
 }
 
-struct LanguageProgressView: View {
-    let language: GameLanguage
+struct DownloadProgressView: View {
+    let title: Message
     let done, total: Int
+    var detail: Message?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Message("Downloading \(language)").shown).font(.headline)
+            Text(title.shown).font(.headline)
             // With nothing left to download, what's here is still being checked.
             if done < total { ProgressView(value: Double(done), total: Double(total)) } else { ProgressView().progressViewStyle(.linear) }
-            Text(detail.shown).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            Text(explanation.shown).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 
-    var detail: Message {
-        done < total ? "\(bytes: done) of \(bytes: total). If you cancel, you can go on later." : "Checking the files"
+    var explanation: Message {
+        if let detail, total > 0 { return detail }
+        return done < total ? "\(bytes: done) of \(bytes: total). If you cancel, you can go on later." : "Checking the files"
     }
 }
 

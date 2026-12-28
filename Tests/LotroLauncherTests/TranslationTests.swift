@@ -124,7 +124,7 @@ private struct Literal {
     let place: [String]
 
     /// What nobody sees, apart from whoever reads the log or the report.
-    private static let unseenPlaces: Set = ["note", "ended", "logLine", "saveDiagnosticReport", "beginActivity", "report", "kind", "versions"]
+    private static let unseenPlaces: Set = ["note", "ended", "logLine", "saveDiagnosticReport", "beginActivity", "awake", "describeDataFile", "report", "kind", "versions"]
     /// Names that are looked up or compared, not shown.
     private static let lookups: Set = ["text", "all", "appending", "contains", "hasPrefix", "hasSuffix", "isWaiting", "setValue", "firstIndex"]
     private static let unseen: Set = [

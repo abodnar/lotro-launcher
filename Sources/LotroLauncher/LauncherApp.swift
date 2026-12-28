@@ -91,6 +91,7 @@ struct LauncherCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {}
         CommandMenu("Game") {
+            Button("Check Game Files…") { Task { await model.checkFiles() } }.disabled(!model.canCheckFiles)
             Button("Restore Backup…") { restoreBackup(model) }.disabled(!model.hasBackup || !model.phase.isSettled)
             Button("Open Official Launcher") { Task { await model.openOfficialLauncher() } }.disabled(!model.phase.isSettled)
             Divider()
@@ -127,6 +128,41 @@ struct LauncherCommands: Commands {
     guard ask("Restore the game from before its last update?",
               "The current game files are replaced. You'll need to update again before you can play.", confirm: "Restore", cancel: "Cancel") else { return }
     Task { await model.restoreBackup() }
+}
+
+@MainActor func replaceFiles(_ model: LauncherModel) {
+    Task {
+        do {
+            let choices = try await model.repairChoices()
+            guard !choices.isEmpty else { return }
+            let (question, menu) = replaceQuestion(choices)
+            guard question.runModal() == .alertFirstButtonReturn else { return }
+            await model.replaceFiles(choices[menu.indexOfSelectedItem])
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = Message("The list of files couldn't be loaded").shown
+            alert.informativeText = LauncherModel.message(for: error).shown
+            alert.runModal()
+        }
+    }
+}
+
+@MainActor func replaceQuestion(_ choices: [RepairPlan]) -> (question: NSAlert, menu: NSPopUpButton) {
+    let alert = NSAlert(), menu = NSPopUpButton()
+    alert.messageText = Message("Which files should be replaced?").shown
+    alert.informativeText = Message("The launcher downloads new ones from SSG. It makes a backup before it replaces anything.").shown
+    // Added one by one, because the menu drops names that are the same.
+    for plan in choices {
+        menu.menu?.addItem(NSMenuItem(title: Message("\(DataKind.names(plan.kinds)) (\(bytes: plan.downloadSize))").shown, action: nil, keyEquivalent: ""))
+    }
+    menu.selectItem(at: 0)
+    menu.setAccessibilityLabel(alert.messageText)
+    menu.sizeToFit()
+    alert.accessoryView = menu
+    alert.addButton(withTitle: Message("Replace").shown)
+    alert.addButton(withTitle: Message("Cancel").shown).keyEquivalent = "\u{1b}"
+    alert.window.initialFirstResponder = menu
+    return (alert, menu)
 }
 
 @MainActor func saveReport(_ model: LauncherModel) {

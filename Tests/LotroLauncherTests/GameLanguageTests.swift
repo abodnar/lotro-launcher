@@ -211,8 +211,8 @@ import Testing
     // MARK: What it says
 
     @Test func theDownloadIsCounted() {
-        #expect(LanguageProgressView(language: .german, done: 1_200_000_000, total: 4_616_670_872).detail == "\(bytes: 1_200_000_000) of \(bytes: 4_616_670_872). If you cancel, you can go on later.")
-        #expect(LanguageProgressView(language: .german, done: 5, total: 5).detail == "Checking the files")
+        #expect(DownloadProgressView(title: "", done: 1_200_000_000, total: 4_616_670_872).explanation == "\(bytes: 1_200_000_000) of \(bytes: 4_616_670_872). If you cancel, you can go on later.")
+        #expect(DownloadProgressView(title: "", done: 5, total: 5).explanation == "Checking the files")
     }
 
     @Test func theQuestionNamesTheLanguagesAndKeepsNothingByDefault() throws {

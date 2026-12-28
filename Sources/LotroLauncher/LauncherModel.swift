@@ -18,6 +18,15 @@ struct LauncherLinks: Equatable {
     }
 }
 
+/// Data files that are missing or damaged, and what it takes to repair them.
+struct FileDamage: Equatable {
+    var damaged: [String] = [], missing: [String] = []
+    var downloadSize: Int?
+    /// Why that isn't known. There's nothing to repair them with yet.
+    var problem: Message?
+    var names: [String] { missing + damaged }
+}
+
 /// Everything the window shows, and everything it can do.
 @MainActor @Observable final class LauncherModel {
     enum Phase: Equatable {
@@ -26,12 +35,14 @@ struct LauncherLinks: Equatable {
         case needsSignIn(message: Message?), ready
         case signingIn, chooseSubscription([Subscription]), queued(position: Int), starting, playing
         case downloadingLanguage(GameLanguage, done: Int, total: Int), languageFailed(GameLanguage, Message)
+        case checkingFiles(done: Int, total: Int, isAfterRepair: Bool), filesInOrder, filesBroken(FileDamage)
+        case downloadingFiles(done: Int, total: Int), repairFailed(Message), repaired
         case busy(GameProcess), offline, patchServerSilent, error(Message)
 
         /// Whether the person can start something new.
         var isSettled: Bool {
             switch self {
-            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .languageFailed, .error: true
+            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .languageFailed, .filesInOrder, .filesBroken, .repairFailed, .repaired, .error: true
             default: false
             }
         }
@@ -58,10 +69,24 @@ struct LauncherLinks: Equatable {
             case .playing: "The game is running"
             case .downloadingLanguage(let language, _, _): "Adding \(language.name)"
             case .languageFailed(let language, let reason): "\(language.name) wasn't added: \(reason)"
+            case .checkingFiles(_, _, let isAfterRepair): isAfterRepair ? "Checking the replaced files" : "Checking the game files"
+            case .filesInOrder: "No damage found"
+            case .filesBroken(let damage): "Game files broken. Missing: \(damage.missing.joined(separator: ", ")). Damaged: \(damage.damaged.joined(separator: ", ")). To download: \(damage.downloadSize.map { "\($0) bytes" } ?? "unknown")"
+            case .downloadingFiles: "Downloading game files"
+            case .repairFailed(let reason): "The game wasn't repaired: \(reason)"
+            case .repaired: "The game is repaired"
             case .busy(let process): "Waiting for another program: \(process)"
             case .offline: "Offline"
             case .patchServerSilent: "The patch server isn't answering"
             case .error(let reason): "Problem: \(reason)"
+            }
+        }
+
+        /// Whether it's part of checking or repairing the data files.
+        var isAboutFiles: Bool {
+            switch self {
+            case .checkingFiles, .filesInOrder, .filesBroken, .downloadingFiles, .repairFailed, .repaired: true
+            default: false
             }
         }
 
@@ -88,6 +113,7 @@ struct LauncherLinks: Equatable {
         didSet {
             guard phase != oldValue else { return }
             if phase.logLine != oldValue.logLine { log?.note(phase.logLine) }
+            if !phase.isAboutFiles { (beforeFileCheck, broken) = (nil, FileDamage()) }
             switch phase {
             case .checking, .updating, .ready, .signingIn, .starting: break
             // Anything else needs a decision first, or means that someone is playing already.
@@ -210,6 +236,13 @@ struct LauncherLinks: Equatable {
         }
     }
 
+    /// What to go back to after looking at the files.
+    @ObservationIgnored private var beforeFileCheck: Phase?
+    /// The files being repaired.
+    @ObservationIgnored private var broken = FileDamage()
+    /// Whether an earlier crash is settled, so that nothing else is using the files.
+    var canCheckFiles: Bool { phase.isSettled && hasRecovered }
+
     @ObservationIgnored private let log: ActivityLog?
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
     @ObservationIgnored private(set) var warming: Task<Void, Never>?
@@ -254,7 +287,9 @@ struct LauncherLinks: Equatable {
         progress.isStuck = true
         return .updating(progress)
     }()
-    private static var interrupted: Message { "The last update didn't finish, so the game may be damaged." }
+    private func interrupted(_ state: BackupStore.State?) -> Message {
+        state?.unchecked == nil ? "The last update didn't finish, so the game may be damaged." : "The last repair didn't finish. Try again to go on with it."
+    }
 
     init(services: @escaping (GameInstall) throws -> LauncherServices, locate: @escaping () throws(LocateError) -> GameInstall,
          credentials: any CredentialStore, settings: LauncherSettings, log: ActivityLog? = nil, quit: @escaping () -> Void) {
@@ -301,7 +336,7 @@ struct LauncherLinks: Equatable {
             hasRecovered = true
             refreshBackup(services)
             if state.activity != .idle {
-                phase = .updateFailed(Self.interrupted)
+                phase = .updateFailed(interrupted(state))
                 if stoppedUpdate { await patchAgain(isRepair: false) }
                 return
             }
@@ -325,6 +360,7 @@ struct LauncherLinks: Equatable {
             // Without a finished check, there's no saying that the game is up to date.
             if lastCheck == nil, let services { await check(services) } else { becomeReady() }
         case .languageFailed: await addLanguage()
+        case .filesBroken, .repairFailed: await repairFiles()
         case .missing, .offline, .patchServerSilent, .error: await open()
         default: break
         }
@@ -593,7 +629,10 @@ struct LauncherLinks: Equatable {
         if isPatchingOff { languageChange = nil }
         guard let center else { phase = .offline; return }
         guard !isQuitting else { phase = .error(Self.stopped); return }
-        guard !isPatchingOff else { becomeReady(); return }
+        guard !isPatchingOff else {
+            if await hasAllFiles(services) { becomeReady() }
+            return
+        }
         if settings.askBeforeUpdating {
             do {
                 if try await services.preview(center.patchServer, chosenLanguage) { phase = .updateAvailable; return }
@@ -628,9 +667,10 @@ struct LauncherLinks: Equatable {
                     phase = .languageFailed(plan.to, Self.notPatched(plan.to))
                     return
                 }
+                guard await hasAllFiles(services) else { return }
                 lastCheck = services.now()
                 finishLanguageChange(services)
-                becomeReady()
+                await finishRepair(services)
             case .offline: phase = .patchServerSilent
             case .failed where stoppedUpdate: await update(services, isRepair: isRepair)
             case .failed(let reason): phase = .updateFailed(reason)
@@ -657,7 +697,8 @@ struct LauncherLinks: Equatable {
     private func becomeReady() {
         // A guest's ticket is used up, so the saved account is next.
         if guest != nil, signedIn == nil, !isAddingAccount { if let account { use(account) } else { guest = nil } }
-        guard let services, (try? services.backupState())?.activity == .idle else { phase = .updateFailed(Self.interrupted); return }
+        let state = try? services?.backupState()
+        guard let services, state?.activity == .idle else { phase = .updateFailed(interrupted(state)); return }
         if early == .signingIn {
             // Whoever is signing in goes on from here.
             phase = .signingIn
@@ -674,6 +715,160 @@ struct LauncherLinks: Equatable {
             let language = settings.gameLanguage
             refreshingScreens = Task { await services.refreshLoadingScreens(config, language) }
         }
+    }
+
+    // MARK: The data files
+
+    /// The language whose files are there. One that's still being added doesn't count.
+    private var filesLanguage: GameLanguage { languageChange?.isInPlace == true ? chosenLanguage : settings.gameLanguage }
+
+    /// The patcher reports success even without some of them, and nobody can play like that.
+    private func hasAllFiles(_ services: LauncherServices) async -> Bool {
+        let missing = await services.missingFiles(filesLanguage, config)
+        guard !missing.isEmpty else { return true }
+        phase = .filesBroken(await withDownloadSize(FileDamage(missing: missing), services))
+        return false
+    }
+
+    private func withDownloadSize(_ damage: FileDamage, _ services: LauncherServices) async -> FileDamage {
+        var damage = damage
+        do {
+            if center == nil, await !loadServerInformation(services), let serverProblem { throw serverProblem }
+            guard let config else { return damage }
+            let names = damage.names, language = filesLanguage
+            damage.downloadSize = try await follow({ (_: @Sendable (Int) -> Void) in try await services.planRepair(names, language, config).downloadSize }) { _ in }
+            damage.problem = nil
+        } catch is CancellationError {
+        } catch { damage.problem = Self.message(for: error) }
+        return damage
+    }
+
+    /// Reads everything and changes nothing.
+    func checkFiles() async {
+        guard canCheckFiles, !isQuitting, let services else { return }
+        if !phase.isAboutFiles { beforeFileCheck = phase }
+        if case .filesBroken(let damage) = phase { broken = damage }
+        phase = .checkingFiles(done: 0, total: 0, isAfterRepair: false)
+        do {
+            let report = try await readFiles(nil, services)
+            broken = FileDamage()
+            if report == GameDataReport() { phase = .filesInOrder; return }
+            // There's no going back to Play without them.
+            if !report.missing.isEmpty { lastCheck = nil }
+            phase = .filesBroken(await withDownloadSize(FileDamage(damaged: report.damaged, missing: report.missing), services))
+        } catch is CancellationError {
+            await leaveFiles()
+        } catch {
+            // Without them, the next step has to be another check.
+            if !broken.missing.isEmpty { lastCheck = nil }
+            phase = .error(Self.message(for: error))
+        }
+    }
+
+    private func readFiles(_ names: [String]?, _ services: LauncherServices) async throws -> GameDataReport {
+        let language = filesLanguage, config = config
+        return try await follow({ report in try await services.checkFiles(names, language, config) { report(($0, $1)) } }) { (read: (done: Int, total: Int)) in
+            phase = .checkingFiles(done: read.done, total: read.total, isAfterRepair: names != nil)
+        }
+    }
+
+    /// Goes back to where the person was. Files that are missing are still missing.
+    func leaveFiles() async {
+        guard phase.isAboutFiles, let services else { return }
+        if case .filesBroken(let damage) = phase, !damage.missing.isEmpty { return }
+        if !broken.missing.isEmpty { phase = .filesBroken(broken); return }
+        // The person has decided to play with what's there.
+        if case .filesBroken = phase, (try? services.backupState())?.unchecked != nil { finishReplacing() }
+        switch beforeFileCheck {
+        case nil, .ready, .needsSignIn:
+            if lastCheck == nil { await check(services) } else { becomeReady() }
+            await playIfWaiting()
+        case let before?: phase = before
+        }
+    }
+
+    func cancelFiles() {
+        switch phase {
+        case .checkingFiles(_, _, isAfterRepair: false), .downloadingFiles: cancelQueueing?()
+        default: break
+        }
+    }
+
+    /// What the person can choose to have replaced although nothing is wrong with it.
+    func repairChoices() async throws -> [RepairPlan] {
+        guard phase == .filesInOrder, let services else { return [] }
+        if config == nil, await !loadServerInformation(services), let serverProblem { throw serverProblem }
+        guard let config else { return [] }
+        return try await services.repairChoices(filesLanguage, config)
+    }
+
+    func replaceFiles(_ plan: RepairPlan) async {
+        guard phase == .filesInOrder else { return }
+        broken = FileDamage(damaged: plan.names, downloadSize: plan.downloadSize)
+        await installRepair()
+    }
+
+    /// The person agrees to the size of the download first, so it has to be known.
+    func repairFiles() async {
+        guard let services, !isQuitting else { return }
+        if case .filesBroken(let damage) = phase {
+            guard damage.downloadSize != nil else {
+                phase = .downloadingFiles(done: 0, total: 0)
+                phase = .filesBroken(await withDownloadSize(damage, services))
+                return
+            }
+            broken = damage
+        } else if case .repairFailed = phase {} else { return }
+        await installRepair()
+    }
+
+    private func installRepair() async {
+        guard let services, !isQuitting else { return }
+        guard !isPatchingOff else { phase = .repairFailed(Self.patchingIsOff); return }
+        let names = broken.names, language = filesLanguage
+        log?.note("Repair of these files asked for: \(names.joined(separator: ", "))")
+        phase = .downloadingFiles(done: 0, total: broken.downloadSize ?? 0)
+        // Both may need the backups at the same moment.
+        await refreshingScreens?.value
+        guard let config else { phase = .offline; return }
+        do {
+            try await follow({ report in
+                let plan = try await services.planRepair(names, language, config)
+                try await services.installRepair(plan) { report(($0, plan.downloadSize)) }
+            }) { (here: (done: Int, total: Int)) in phase = .downloadingFiles(done: here.done, total: here.total) }
+        } catch is CancellationError {
+            await leaveFiles()
+            return
+        } catch {
+            phase = .repairFailed(Self.message(for: error))
+            return
+        }
+        await update(services, isRepair: true)
+        await playIfWaiting()
+    }
+
+    /// Looks at the files that a repair replaced, now that they're up to date. It may have been before this launch.
+    private func finishRepair(_ services: LauncherServices) async {
+        guard let names = (try? services.backupState())?.unchecked else { return becomeReady() }
+        phase = .checkingFiles(done: 0, total: 0, isAfterRepair: true)
+        do {
+            let report = try await readFiles(names, services)
+            guard report == GameDataReport() else {
+                if !report.missing.isEmpty { lastCheck = nil }
+                phase = .filesBroken(await withDownloadSize(FileDamage(damaged: report.damaged, missing: report.missing), services))
+                return
+            }
+            finishReplacing()
+            phase = .repaired
+        } catch {
+            lastCheck = nil
+            phase = .error(Self.message(for: error))
+        }
+    }
+
+    /// If this fails, the files are only checked once more.
+    private func finishReplacing() {
+        do { try services?.finishRepair() } catch { log?.note("The repair couldn't be cleared up: \(Self.message(for: error))") }
     }
 
     // MARK: The game's language

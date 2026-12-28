@@ -102,6 +102,49 @@
 "A file from SSG's server wasn't the one that its list describes, so it wasn't used." = "Un fichier du serveur de SSG ne correspondait pas à celui décrit dans la liste. Il n’a donc pas été utilisé.";
 "%@ isn't complete, so %@ stays." = "Les fichiers en %@ sont incomplets. Ceux en %@ sont donc conservés.";
 
+/* Checking and repairing the game's data files */
+"Check Game Files…" = "Vérifier les fichiers du jeu…";
+"Checking the game files" = "Vérification des fichiers du jeu";
+"%@ of %@" = "%@ sur %@";
+"No damage found" = "Aucun dommage trouvé";
+"Sounds, maps, text and game logic can only be checked partly. If something still seems wrong, you can replace files anyway." = "Les sons, les cartes, les textes et la logique du jeu ne peuvent être vérifiés qu’en partie. En cas de problème persistant, vous pouvez remplacer des fichiers.";
+"Replace Files…" = "Remplacer des fichiers…";
+"Done" = "Terminé";
+"Some game files are damaged" = "Des fichiers du jeu sont endommagés";
+"Some game files are missing" = "Il manque des fichiers du jeu";
+"Damaged: %@." = "Endommagés : %@.";
+"Missing: %@." = "Manquants : %@.";
+"The repair downloads %@ and makes a backup first." = "La réparation télécharge %@, après une sauvegarde du jeu.";
+"Downloading game files" = "Téléchargement des fichiers du jeu";
+"The game wasn't repaired" = "Le jeu n’a pas été réparé";
+"%@ The game files are as they were." = "%@ Les fichiers du jeu n’ont pas changé.";
+"Checking the new files" = "Vérification des nouveaux fichiers";
+"The game is repaired" = "Le jeu est réparé";
+"The new files are up to date and were checked." = "Les nouveaux fichiers sont à jour et ont été vérifiés.";
+"The last repair didn't finish. Try again to go on with it." = "La dernière réparation n’a pas abouti. Réessayez pour la poursuivre.";
+"Which files should be replaced?" = "Quels fichiers faut-il remplacer ?";
+"The launcher downloads new ones from SSG. It makes a backup before it replaces anything." = "Le lanceur en télécharge de nouveaux auprès de SSG. Il fait une sauvegarde avant de remplacer quoi que ce soit.";
+"Replace" = "Remplacer";
+"The list of files couldn't be loaded" = "La liste des fichiers n’a pas pu être chargée";
+"SSG's list of the game's files couldn't be read." = "La liste des fichiers du jeu de SSG n’a pas pu être lue.";
+"SSG changed where the game's files are. Use the official launcher to repair the game for now." = "SSG a changé l’emplacement des fichiers du jeu. Pour l’instant, réparez le jeu avec le lanceur officiel.";
+"SSG doesn't offer these files on their own. Use the official launcher to repair the game." = "SSG ne propose pas ces fichiers séparément. Réparez le jeu avec le lanceur officiel.";
+"There isn't enough free space. The repair needs %@ while it's running." = "L’espace libre est insuffisant. La réparation nécessite %@.";
+"A link in the game folder leads somewhere else, so nothing was replaced." = "Un lien dans le dossier du jeu mène ailleurs. Rien n’a donc été remplacé.";
+
+/* Kinds of data files, as in “Damaged: Sounds, Maps.” */
+"Sounds" = "Sons";
+"Maps" = "Cartes";
+"Text and voices" = "Textes et voix";
+"Game logic" = "Logique du jeu";
+"General data" = "Données générales";
+"Landscape" = "Paysages";
+"Animations" = "Animations";
+"3D models" = "Modèles 3D";
+"Textures" = "Textures";
+"High-resolution textures" = "Textures haute résolution";
+"Other data" = "Autres données";
+
 /* Settings */
 "Sign in with Touch ID" = "Se connecter avec Touch ID";
 "Turning this off deletes the saved password." = "Si vous désactivez cette option, le mot de passe enregistré est supprimé.";
@@ -117,10 +160,10 @@
 "32-bit" = "32 bits";
 "Load game logic ahead of time" = "Charger la logique du jeu à l’avance";
 "Reset display settings on next launch" = "Réinitialiser les réglages d’affichage au prochain lancement";
-"Repair game files" = "Réparer les fichiers du jeu";
+"Repair program files" = "Réparer les fichiers de programme";
 "Repair…" = "Réparer…";
-"Check and repair the game files?" = "Vérifier et réparer les fichiers du jeu ?";
-"LOTRO's patcher replaces program files that are missing or wrong." = "L’outil de mise à jour de LOTRO remplace les fichiers de programme manquants ou incorrects.";
+"Check and repair the program files?" = "Vérifier et réparer les fichiers de programme ?";
+"LOTRO's patcher replaces those that are missing or wrong. To check sounds, maps and other game data, choose Check Game Files… in the Game menu." = "L’outil de mise à jour de LOTRO remplace ceux qui sont manquants ou incorrects. Pour vérifier les sons, les cartes et les autres données, choisissez « Vérifier les fichiers du jeu… » dans le menu Jeu.";
 "Repair" = "Réparer";
 
 /* Menus and dialogs */

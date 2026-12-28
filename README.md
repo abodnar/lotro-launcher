@@ -59,7 +59,9 @@ Before the first launch in another language, the launcher saves a copy of your g
 LOTRO's own patcher does the updating, out of sight. The launcher copies the game first, so you can go back if something goes wrong. The copy is instant, and takes up space only as the update changes the game.
 
 - **Going back:** choose **Game > Restore Backup**. You'll need to update again before playing. A backup is kept for a week, or until the next update replaces it.
-- **Repairing the game:** choose **Repair…** in Settings. It replaces program files that are missing or wrong, but may not fix damaged game data. For that, use the official launcher's repair.
+- **Checking the game:** choose **Game > Check Game Files…**. It reads all of the game's data, which takes about a minute, and changes nothing.
+- **Repairing the game:** if files are damaged or missing, the launcher offers to download new ones. It says how much that is first, and needs another 5 GB free while it works. You can cancel the download and go on later, for up to a week. A backup is made before anything is replaced, so it can take up to a week to get the old files' space back.
+- **If something still looks or sounds wrong:** damage in sounds, maps, text and game logic can't always be found. After the check, choose **Replace Files…** to replace them anyway. For program files, choose **Repair…** in Settings.
 - **If an update stops moving:** after 2 minutes, the launcher offers **Stop and Try Again**.
 - **Other backup programs:** Time Machine skips these backups automatically. If you use another backup program, exclude `~/Library/Application Support/LOTRO Launcher/Backups` yourself, because it would save the whole game again.
 
@@ -73,7 +75,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has repairing damaged game files. The same goes for playing with more than one account, and the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

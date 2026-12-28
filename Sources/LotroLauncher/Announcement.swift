@@ -19,7 +19,7 @@ struct Announcement: Equatable {
         case (.queued(let before), .queued(let now)): said = [now <= before / 2 ? words.detail : nil]
         case (.updating(let before), .updating(let now)) where before.isStuck == now.isStuck: return nil
         // The game's own window comes to the front.
-        case (.downloadingLanguage, .downloadingLanguage), (.starting, .playing): return nil
+        case (.downloadingLanguage, .downloadingLanguage), (.downloadingFiles, .downloadingFiles), (.checkingFiles, .checkingFiles), (.starting, .playing): return nil
         case (let before, let now) where before == now:
             if let problem = new.problem, problem != old.problem {
                 (said, interrupts) = ([problem], true)
@@ -36,7 +36,7 @@ struct Announcement: Equatable {
             said = [wasUpdating ? "Game is up to date." : nil, problem ?? (wasUpdating ? words.title : nil), outage]
             interrupts = problem != nil
         case (_, .updating(let progress)): (said, interrupts) = ([all], progress.isStuck)
-        case (_, .missing), (_, .updateFailed), (_, .languageFailed), (_, .offline), (_, .patchServerSilent), (_, .error): (said, interrupts) = ([all], true)
+        case (_, .missing), (_, .updateFailed), (_, .languageFailed), (_, .offline), (_, .patchServerSilent), (_, .filesBroken), (_, .repairFailed), (_, .error): (said, interrupts) = ([all], true)
         default: said = [all]
         }
 
