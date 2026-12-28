@@ -121,6 +121,7 @@ Started with `--language DE` and `--no-convert`, both clients opened `client_loc
 - **Its patcher refuses the normal game's data**: `Data patch check failed result code: 0x81930003`. That's also so for the originals that a normal install starts from. It does update the program files, 15 of them with 25 MB.
 - It accepts the data files from its own list, `{URL.AkamaiDownloadURL}/{Game.Version}/en_highres_download_list.xml` with its own settings: 31 files, 46.6 GB.
 - Its argument template also has `{BUGURL}`, `{SUPPORTURL}` and `{SUPPORTSERVICEURL}`. The values are in its settings, under `GameClient.Arg`.
+- **It keeps running while it's closed.** On 28 December 2026 its news said "Closed", but its status had login servers as usual. Only `allow_billing_role` was different: `TurbineEmployee,TurbineVIP,EnterLockedWorld`, where every live world also has `AngmarStd`, `MoriaSTD` and others. The app takes that as closed. What it says while a test is open hasn't been seen yet, nor whether `TurbineVIP` would let a VIP in.
 - The items in its news feed have no link of their own, only one in their text.
 - **It most likely shares the normal game's settings.** `lotro.launcherconfig` names the same folder in Documents, and `lotroclient64.exe` has that name and `UserPreferences.ini` built in. This was read from the normal game's program, not seen in a real session. The program also has an option `prefs` for another settings file. It's untested, so the app doesn't use it.
 

@@ -98,6 +98,15 @@ import Testing
         }
     }
 
+    /// Between its tests, Bullroarer keeps running, but only lets in those who may enter a locked world.
+    @Test(arguments: [("TurbineEmployee,TurbineVIP,EnterLockedWorld", false), ("TurbineEmployee,TurbineVIP,EnterLockedWorld,AngmarStd,MoriaSTD", true),
+                      ("TurbineEmployee,TurbineVIP,AngmarStd", true), ("TurbineEmployee, EnterLockedWorld", false), ("", true)])
+    func aLockedTestServerIsClosed(roles: String, isOpen: Bool) async throws {
+        let data = Data("<Status><loginservers>1:9004;</loginservers><allow_billing_role>\(roles)</allow_billing_role></Status>".utf8), http = FakeHTTP { _ in (200, data) }
+        #expect((try await ServerClient(testServer: http).status(of: peregrin) != nil) == isOpen)
+        #expect(try await ServerClient(http: http).status(of: peregrin) != nil, "The live worlds are left as they were")
+    }
+
     @Test func matchesAWorldNameWithoutItsTag() async throws {
         let (client, _) = client(try fixture("datacenters.xml"))
         let worlds = try await client.datacenter().worlds

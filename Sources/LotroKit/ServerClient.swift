@@ -141,8 +141,14 @@ public struct ServerClient: Sendable {
         guard response.statusCode == 200, !data.isEmpty, let root = try? XML.parse(data) else { return nil }
         func list(_ name: String) -> [String] { (root.text(name) ?? "").split(separator: ";").map(String.init) }
         let servers = list("loginservers")
-        guard !servers.isEmpty else { return nil }
+        guard !servers.isEmpty, service != Self.testService || !Self.isLocked(root.text("allow_billing_role") ?? "") else { return nil }
         return WorldStatus(loginServers: servers, queueURLs: list("queueurls"), nowServing: root.text("nowservingqueuenumber").flatMap(hexadecimal) ?? 0)
+    }
+
+    /// Between its tests, Bullroarer runs on but admits only these. When players may enter, there should be other roles as well, as on every live world.
+    private static func isLocked(_ roles: String) -> Bool {
+        let admitted = Set(roles.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        return admitted.contains("EnterLockedWorld") && admitted.isSubset(of: ["EnterLockedWorld", "TurbineEmployee", "TurbineVIP", "TurbineExec"])
     }
 
     public func config(at url: URL) async throws -> LauncherConfig {
