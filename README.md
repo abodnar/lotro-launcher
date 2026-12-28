@@ -4,17 +4,17 @@ A Mac launcher for The Lord of the Rings Online. It signs in with Touch ID, upda
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-dark.webp">
-  <img src="docs/images/launcher-light.webp" width="900" alt="The launcher's window. On the left is a picture of hills at sunset. On the right is a list of news, and below it a world menu set to Peregrin, the words “Online. Game is up to date.” and a Play button.">
+  <img src="docs/images/launcher-light.webp" width="900" alt="The launcher's window. On the left is SSG's current banner. On the right is a list of news, and below it a world menu set to Peregrin, the words “Online. Game is up to date.” and a Play button.">
 </picture>
 
-The news here is made up, and the hills stand in for the current banner from Standing Stone Games (SSG).
+The news here is made up. The banner is the one Standing Stone Games (SSG) was showing in December 2026.
 
 - Signs in with Touch ID, or with a password from your password manager
 - Lets you press Play while it checks for updates, and starts the game when the check is done
 - Copies the game before each update, so you can go back
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
 
-This is an unofficial project. It isn't connected with or endorsed by SSG, and contains none of the game's artwork or software.
+This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
 
 ## Requirements
 
@@ -94,10 +94,10 @@ It has no password, login ticket, LOTRO username or subscription name in it, and
 To draw every state of the window:
 
 ```
-SCREENSHOTS=/some/folder swift test --filter Screenshots
+SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 ```
 
-The pictures at the top of this page are `readme-light.png` and `readme-dark.png` from that folder, made smaller with `cwebp -q 92 -sharp_yuv`.
+`BANNER` is optional. With it, the folder also gets `readme-light.png` and `readme-dark.png`, the pictures at the top of this page. They're made smaller with `cwebp -q 92 -sharp_yuv`.
 
 ## Thanks
 
@@ -108,3 +108,7 @@ The pictures at the top of this page are `readme-light.png` and `readme-dark.png
 Copyright © 2026 Adam Bodnar
 
 This program is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty.
+
+## Trademarks and artwork
+
+The Lord of the Rings Online, its logo and its artwork, including the banner in the pictures above, belong to Standing Stone Games, Middle-earth Enterprises and their licensors. They're shown only so you can see what the launcher looks like, and the license above doesn't cover them.

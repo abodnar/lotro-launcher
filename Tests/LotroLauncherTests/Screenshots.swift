@@ -52,7 +52,7 @@ import Testing
             try await draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "settings-\(appearance == .aqua ? "light" : "dark").png"))
         }
         try await drawWorldStatus(in: folder)
-        try await drawForReadme(model, in: folder)
+        if BannerView.sample != nil { try await drawForReadme(model, in: folder) }
     }
 
     /// The states of a chosen world that isn't simply online.
@@ -94,12 +94,8 @@ import Testing
         }
     }
 
-    /// The README's pictures: the whole window, in front. They never use `BANNER`, because SSG's artwork must stay out of the project.
+    /// The README's pictures: the whole window, in front.
     private func drawForReadme(_ model: LauncherModel, in folder: URL) async throws {
-        let landscape = ImageRenderer(content: Landscape())
-        landscape.scale = 2
-        BannerView.sample = landscape.cgImage
-        defer { BannerView.sample = nil }
         let banner = ImageRenderer(content: BannerView(source: nil, target: nil).frame(width: 304, height: 540))
         banner.scale = 2
         let panel = try #require(banner.cgImage)
@@ -154,33 +150,4 @@ import Testing
 private final class FrontWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
-}
-
-/// Stands in for SSG's promotion, in about the same shape.
-private struct Landscape: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.13, green: 0.20, blue: 0.38), Color(red: 0.55, green: 0.42, blue: 0.52), Color(red: 0.97, green: 0.72, blue: 0.48)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.7))
-            Circle().fill(Color(red: 1, green: 0.90, blue: 0.70)).frame(width: 54).position(x: 178, y: 176)
-            Hills(base: 0.62, height: 0.07, waves: 1.3, shift: 0.4).fill(Color(red: 0.47, green: 0.42, blue: 0.53))
-            Hills(base: 0.71, height: 0.06, waves: 1.0, shift: 2.6).fill(Color(red: 0.29, green: 0.36, blue: 0.43))
-            Hills(base: 0.81, height: 0.05, waves: 1.2, shift: 5.0).fill(Color(red: 0.17, green: 0.28, blue: 0.29))
-            Hills(base: 0.91, height: 0.04, waves: 0.8, shift: 1.2).fill(Color(red: 0.08, green: 0.17, blue: 0.18))
-        }
-        .frame(width: 264, height: 333)
-    }
-}
-
-private struct Hills: Shape {
-    let base, height, waves, shift: Double
-
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-            for x in stride(from: rect.minX, through: rect.maxX, by: 1) {
-                path.addLine(to: CGPoint(x: x, y: rect.height * (base - height * sin(x / rect.width * waves * 2 * .pi + shift))))
-            }
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        }
-    }
 }
