@@ -1552,15 +1552,18 @@ struct FileDamage: Equatable {
     }
 
     func lookAtBullroarer(ifOlderThan age: TimeInterval) async {
-        // What the other worlds say comes first, because it tells whether a problem is only Bullroarer's.
-        guard !isQuitting, !isLooking, !worlds.isEmpty, reading == nil, let services = normalGame?.services ?? services,
+        guard !isQuitting, !isLooking, let services = normalGame?.services ?? services,
               lastLook.map({ services.now().timeIntervalSince($0) >= age }) ?? true else { return }
         (isLooking, lastLook) = (true, services.now())
         defer { isLooking = false }
         let answer = await BullroarerWatch.Answer(services.bullroarer.look)
+        // Only the other worlds tell whether a problem is Bullroarer's alone. While they haven't answered, it's asked again soon.
+        if answer != .open, worlds.isEmpty || reading != nil { lastLook = nil }
         let isRestFine = !serversAreDown && worlds.contains { availability[$0.id] == true }
+        let wasUp = bullroarer.isUp
         // The other worlds keep their status while this Mac is offline.
         bullroarer.hear(answer, now: services.now(), isRestFine: answer == .open ? true : isRestFine ? await services.isOnline() : false)
+        if let isUp = bullroarer.isUp, isUp != wasUp { log?.note("\(BullroarerWatch.name) is \(isUp ? "available" : "unavailable")") }
     }
 
     var canDeleteBullroarer: Bool { bullroarer.hasFiles && phase.isSettled && !isDeletingBullroarer }

@@ -40,6 +40,7 @@
 "Install the game there with CrossOver, or choose another bottle." = "Installiere das Spiel dort mit CrossOver oder wähle eine andere Flasche aus.";
 "World" = "Welt";
 "%@ (unavailable)" = "%@ (nicht verfügbar)";
+"%@ (checking…)" = "%@ (wird geprüft …)";
 "Play" = "Spielen";
 "Online." = "Online.";
 "This world couldn't be checked." = "Diese Welt konnte nicht überprüft werden.";

@@ -204,6 +204,32 @@ final class TestServer: @unchecked Sendable {
         #expect(!(await tests.opened().canChooseBullroarer), "Not before it was asked")
     }
 
+    @Test func itIsAskedAlongWithTheOtherWorlds() async {
+        let model = tests.model()
+        outside.duringStatus = { await model.lookAtBullroarer(ifOlderThan: 300) }
+        #expect(model.bullroarer.isUp == nil)
+        await model.open()
+        #expect(model.bullroarer.isUp == true && outside.count("br look") == 1)
+        outside.duringStatus = {}
+        await model.lookAtBullroarer(ifOlderThan: 300)
+        #expect(outside.count("br look") == 1, "Its answer is still new")
+    }
+
+    /// Only the other worlds tell whether the problem is Bullroarer's, so it's asked again once they've answered.
+    @Test func anEarlyNoIsCheckedAgain() async {
+        server.look = { false }
+        let model = tests.model()
+        outside.duringStatus = { await model.lookAtBullroarer(ifOlderThan: 300) }
+        await model.open()
+        outside.duringStatus = {}
+        #expect(model.bullroarer.isUp == false && tests.settings.bullroarer.closedSince == nil)
+        await model.lookAtBullroarer(ifOlderThan: 300)
+        #expect(tests.settings.bullroarer.closedSince == outside.clock)
+        let looks = outside.count("br look")
+        await model.lookAtBullroarer(ifOlderThan: 300)
+        #expect(outside.count("br look") == looks)
+    }
+
     @Test func aSlowServerHoldsNothingUp() async {
         server.look = { try await Task.sleep(for: .seconds(60)); return true }
         let model = tests.model(), watching = Task { await model.watchBullroarer() }
@@ -521,6 +547,11 @@ final class TestServer: @unchecked Sendable {
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
         return menu.items
+    }
+
+    @Test func theMenuSaysThatItIsStillBeingChecked() async throws {
+        let item = try #require(try await worldMenu(await tests.opened()).last)
+        #expect(item.title == "Bullroarer (checking…)" && !item.isEnabled)
     }
 
     @Test func itStandsApartAtTheEndOfTheWorldMenu() async throws {

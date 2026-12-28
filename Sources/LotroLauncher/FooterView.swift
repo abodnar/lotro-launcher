@@ -135,7 +135,7 @@ private struct ReadyView: View {
                 Picker("World", selection: Binding { model.chosenWorld } set: { choose($0) }) {
                     ForEach(model.worlds) { name($0.id, isUp: model.availability[$0.id] != false) }
                     Divider()
-                    name(BullroarerWatch.name, isUp: model.bullroarer.isUp == true).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
+                    name(BullroarerWatch.name, isUp: model.bullroarer.isUp).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
                 }
                 .labelsHidden().frame(width: 220)
                 HStack(spacing: 6) {
@@ -155,8 +155,14 @@ private struct ReadyView: View {
         .onAppear { isPlayFocused = true }
     }
 
-    private func name(_ world: String, isUp: Bool) -> some View {
-        Text(isUp ? world : Message("\(world) (unavailable)").shown).tag(Optional(world))
+    /// `nil` is for a world that hasn't been asked yet.
+    private func name(_ world: String, isUp: Bool?) -> some View {
+        let text = switch isUp {
+        case true?: world
+        case false?: Message("\(world) (unavailable)").shown
+        case nil: Message("\(world) (checking…)").shown
+        }
+        return Text(text).tag(Optional(world))
     }
 
     private func choose(_ world: String?) {
