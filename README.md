@@ -2,12 +2,19 @@
 
 A Mac launcher for The Lord of the Rings Online. It signs in with Touch ID, updates the game and starts it in your CrossOver bottle. The game itself is still the Windows version.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-dark.webp">
+  <img src="docs/images/launcher-light.webp" width="900" alt="The launcher's window. On the left is a picture of hills at sunset. On the right is a list of news, and below it a world menu set to Peregrin, the words “Online. Game is up to date.” and a Play button.">
+</picture>
+
+The news here is made up, and the hills stand in for the current banner from Standing Stone Games (SSG).
+
 - Signs in with Touch ID, or with a password from your password manager
 - Lets you press Play while it checks for updates, and starts the game when the check is done
 - Copies the game before each update, so you can go back
 - Shows the news, and which worlds are online
 
-This is an unofficial project. It isn't connected with or endorsed by Standing Stone Games (SSG), and contains none of the game's artwork or software.
+This is an unofficial project. It isn't connected with or endorsed by SSG, and contains none of the game's artwork or software.
 
 ## Requirements
 
@@ -87,6 +94,8 @@ To draw every state of the window:
 ```
 SCREENSHOTS=/some/folder swift test --filter Screenshots
 ```
+
+The pictures at the top of this page are `readme-light.png` and `readme-dark.png` from that folder, made smaller with `cwebp -q 92 -sharp_yuv`.
 
 ## Thanks
 
