@@ -161,9 +161,7 @@ private struct SignInView: View {
                 else if prompt.isChecking { Text("Checking for updates…").foregroundStyle(.secondary) }
             }
         }
-        .onAppear {
-            focus = model.signInName.isEmpty ? .username : .password
-        }
+        .background { AutoFillLink { focus = model.signInName.isEmpty ? .username : .password } }
     }
 }
 
