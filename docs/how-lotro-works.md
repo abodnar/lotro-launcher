@@ -19,6 +19,7 @@ What this project learned by watching the official software and testing on copie
 ```
 
 - The program must be a `C:\` path. `--workdir` is a Mac path.
+- **CrossOver rewrites arguments.** One that names an existing file or folder is turned into a Windows path. The game folder has folders called `de` and `fr`, so `--language DE` reaches the program as `--language C:\...\DE`. `--no-convert` turns this off.
 - macOS holds this app answerable for what the game asks for. `scripts/build-app.sh` declares a reason for the microphone, the camera and the Documents folder. Without one, macOS aborts the request and the game hangs on a black screen. To check for that, run `sample` on `lotroclient64.exe` and look for `__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__`.
 - A Windows program holds the file that its output goes to open for as long as it runs. No other program does, apart from CrossOver's own, so that's how the app knows its own patcher. This was tested with CrossOver's `ping.exe`.
 - The game's window opens behind the app that started it. The launcher has to hand over the front (`GameFocus.swift`).
@@ -35,10 +36,11 @@ What this project learned by watching the official software and testing on copie
 
 ```
 C:\windows\syswow64\rundll32.exe patchclient.dll,Patch
-    patch.lotro.com:6015 --language English --productcode LOTRO --highres
+    patch.lotro.com:6015 --language=English --productcode LOTRO --highres
 ```
 
 - **The exit code is always 0**, even on failure. Success needs the line `All patching complete.`, no `Failed` line, and no result code other than zero.
+- **An unknown language is ignored without a word**, by the patcher and by the game, and the patcher still reports success. The names are `English`, `DE` and `FR`. The patcher takes `--language=DE`, which CrossOver leaves alone. The game doesn't: it needs `--language DE`, started with `--no-convert`.
 - `--filesonly` ends at `File patching complete` instead.
 - **`--noapply` breaks the data check** (`E_NOINTERFACE`), so it works only with `--filesonly`. That preview still downloads the program files, into the game's `forward` folder, and can't see an update to game data alone.
 - SSG's configuration sets `GameClient.AlwaysPatchHighRes`, so `--highres` is always passed.
@@ -69,6 +71,26 @@ The patcher's own log messages, `Removing [...` and `Renaming [...`, can land in
 - After the patcher was killed during the steps or the downloads, the next run finished the update with the same result.
 
 The patcher leaves the game's loading screens alone. The official launcher fetches those listed at `URL.DownloadFilesList`. The servers send an `ETag` with each picture, so unchanged ones can be skipped.
+
+## Languages
+
+- Each language has its own `client_local_<name>.dat` (text and voices) and 86 videos in `raw/en`, `raw/de` or `raw/fr`. The game needs only one language.
+- SSG's launcher settings give the address of a list for each: `{URL.AkamaiDownloadURL}/{Game.Version}/de_highres_download_list.xml`. It has the size and MD5 of every file that a new install starts from. The files are months old, so the patcher has to update them.
+- That server has no valid certificate, so the list and files come over plain HTTP. The app takes only the language's own data file and videos from there, never a program. macOS blocks plain HTTP inside an app, so `scripts/build-app.sh` allows it for that server alone.
+- The patcher can download missing files too. But one that's cut off leaves part of a file in `forward`, and the next run fails with `PATCH_E_HASH`. That's why the app downloads them itself.
+- **`corestrings.dll` tells which language the patcher worked on.** There's one for each language, and the patcher swaps it. Its MD5 is in the list. Leave the swapping to the patcher.
+- `LastLocale` in `UserPreferences.ini` belongs to the official launcher, not the game.
+
+`lotro-probe language-clone` gave these results in December 2026, with files from October. In both cases the updated file had all 318,671 records that the English one has, and a second run found nothing to do, with English there or removed.
+
+| | Added | Update |
+| --- | --- | --- |
+| German | 87 files, 4.62 GB | 1 file and 852 data patches, 90 MB |
+| French | 87 files, 3.75 GB | 1 file and 778 data patches, 85 MB |
+
+Changing back to English swapped `corestrings.dll` and nothing else.
+
+Started with `--language DE` and `--no-convert`, both clients opened `client_local_DE.dat` and noted `Current locale set to German_Germany.1252` in their log. That was without signing in, and with English there too.
 
 ## Signing in and starting the game
 

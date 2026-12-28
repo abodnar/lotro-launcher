@@ -26,10 +26,10 @@ public struct LoadingScreens: Sendable {
     }
 
     /// Returns how many pictures were replaced. One that can't be fetched is left as it is.
-    public func refresh(list: URL) async throws -> Int {
+    public func refresh(list: URL, language: GameLanguage) async throws -> Int {
         let (data, response) = try await http.send(URLRequest(url: try secured(list)))
         guard response.statusCode == 200 else { throw ServerError(reason: "The list of loading screens couldn't be read.") }
-        let pictures = try XML.parse(data).all("File").compactMap(picture)
+        let pictures = try XML.parse(data).all("File").compactMap { picture($0, language) }
         var known = (try? JSONDecoder().decode([String: Record].self, from: Data(contentsOf: records))) ?? [:]
 
         let current = known
@@ -70,22 +70,18 @@ public struct LoadingScreens: Sendable {
         return (picture, data, response.value(forHTTPHeaderField: "ETag"))
     }
 
-    /// Accepts only English JPEGs from SSG that belong in the game's `raw/en` folder.
-    private func picture(_ element: XMLElement) -> Picture? {
+    /// Accepts only JPEGs from SSG that belong in the language's own folder, such as `raw/en`.
+    private func picture(_ element: XMLElement, _ language: GameLanguage) -> Picture? {
         guard let name = element.text("FileName"), let address = element.text("DownloadUrl").flatMap(URL.init(string:)).flatMap({ try? secured($0) }) else { return nil }
         let parts = name.split(separator: "\\", omittingEmptySubsequences: false)
-        guard parts.count > 2, parts[0].lowercased() == "raw", parts[1].lowercased() == "en", name.lowercased().hasSuffix(".jpg"),
+        guard parts.count > 2, parts[0].lowercased() == "raw", parts[1].lowercased() == language.rawValue, name.lowercased().hasSuffix(".jpg"),
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains(":") })
         else { return nil }
         let path = parts.joined(separator: "/")
         return destination(path) == nil ? nil : Picture(path: path, address: address)
     }
 
-    /// `nil` if a link would lead somewhere else.
-    private func destination(_ path: String) -> URL? {
-        let file = gameFolder.resolvingSymlinksInPath().appending(path: path)
-        return file.resolvingSymlinksInPath().path == file.path ? file : nil
-    }
+    private func destination(_ path: String) -> URL? { file(at: path, inside: gameFolder) }
 
     private func record(of file: URL, tag: String) -> Record? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),

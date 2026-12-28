@@ -18,7 +18,7 @@ public struct GameRunner: Sendable {
     }
 
     public func arguments(config: LauncherConfig, authServer: URL, world: World, status: WorldStatus, session: Session,
-                          subscription: Subscription, client: Client, resetDisplay: Bool) throws -> [String] {
+                          subscription: Subscription, language: GameLanguage, client: Client, resetDisplay: Bool) throws -> [String] {
         // SSG provides one template, which the official launcher uses for both clients.
         guard let template = config["GameClient.WIN32.ArgTemplate"], let login = status.loginServers.first else {
             throw ServerError(reason: "The game's start settings are missing.")
@@ -28,7 +28,7 @@ public struct GameRunner: Sendable {
             "{LOGIN}": login,
             "{GLS}": session.ticket,
             "{CHAT}": world.chatServer,
-            "{LANG}": "English",
+            "{LANG}": language.gameName,
             "{AUTHSERVERURL}": config["GameClient.Arg.authserverurl"] ?? authServer.absoluteString,
             "{GLSTICKETLIFETIME}": config["GameClient.Arg.glsticketlifetime"] ?? "21600",
         ]
@@ -64,7 +64,9 @@ public struct GameRunner: Sendable {
         try processes.startDetached(install.wine, try command(for: "LotroLauncher.exe"), directory: install.gameFolder)
     }
 
+    /// Without `--no-convert`, CrossOver turns an argument that names a file in the game folder into its path.
+    /// `DE` and `FR` do, because of the folders `de` and `fr`, and the game then starts in English.
     private func command(for program: String) throws -> [String] {
-        ["--bottle", install.bottleName, "--no-gui", "--no-update", "--workdir", install.gameFolder.path, "--cx-app", try install.windowsPath(program)]
+        ["--bottle", install.bottleName, "--no-gui", "--no-update", "--no-convert", "--workdir", install.gameFolder.path, "--cx-app", try install.windowsPath(program)]
     }
 }

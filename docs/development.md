@@ -17,7 +17,7 @@ There's no ready-made download because macOS blocks apps from the internet that 
 
 ## Testing
 
-`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `loading-screens`, `times`, `touchid` and `detect`.
+`swift test` uses no network and no real game. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `loading-screens`, `times`, `touchid` and `detect`.
 
 To draw every state of the window:
 
@@ -38,9 +38,18 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 - If SSG turns patching off (`DisablePatch` in its launcher settings), the app skips the check.
 - The pictures that the game shows while loading aren't part of the patcher's work. The app refreshes them in the background once the game is ready to play, and downloads only the ones that changed.
 
+## How changing the language behaves
+
+- Downloads wait in `Language Files` until all of them are there and match SSG's list. Only then do they go into the game folder, where nothing is overwritten. Unfinished ones are deleted after a week.
+- The old language stays in use until the patcher has updated the new one. The patcher's own word isn't enough: `corestrings.dll` has to be the new language's too. If it isn't, nothing is removed, and the old language is checked again before playing.
+- If a restored backup doesn't have the current language, the app uses one that it does have.
+- Only files that the old language's list has and the new one's doesn't are removed.
+
 ## Files
 
 Everything is in `~/Library/Application Support/LOTRO Launcher`.
 
 - `Backups` is excluded from Time Machine. Its `state.json` records which copy is good, so don't delete it.
+- `Language Files` exists only while a language is being added.
+- `Saved Game Settings` has copies of the game's `UserPreferences.ini`, each from before the first launch in another language. They name the account, so the diagnostic report leaves them out.
 - `Logs` has the activity log, the output of the last 10 patcher runs, and that of the last one that failed. To share them, use the diagnostic report, which takes your Mac username out of file paths.

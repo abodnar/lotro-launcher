@@ -109,8 +109,8 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         try folder.write("v1", to: "Game/data")
     }
 
-    func updater(_ patcher: FakePatcher, lastWake: @autoclosure @escaping @Sendable () -> Date = .distantPast) -> Updater {
-        Updater(install: GameInstall(wine: URL(filePath: "/wine"), bottleName: "LOTRO", gameFolder: game), patchServer: "patch.lotro.com:6015",
+    func updater(_ patcher: FakePatcher, language: GameLanguage = .english, lastWake: @autoclosure @escaping @Sendable () -> Date = .distantPast) -> Updater {
+        Updater(install: GameInstall(wine: URL(filePath: "/wine"), bottleName: "LOTRO", gameFolder: game), patchServer: "patch.lotro.com:6015", language: language,
                 processes: patcher, backups: backups, logFolder: folder.url.appending(path: "Logs"), lastWake: lastWake) { _ in try await Task.sleep(for: .milliseconds(1)) }
     }
 
@@ -119,9 +119,21 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         #expect(try await updater(patcher).update { _ in } == .upToDate)
         #expect(patcher.runs == [[
             "--bottle", "LOTRO", "--no-gui", "--no-update", "--wait", "--workdir", game.path, "--cx-app", #"C:\windows\syswow64\rundll32.exe"#,
-            "patchclient.dll,Patch", "patch.lotro.com:6015", "--language", "English", "--productcode", "LOTRO", "--highres",
+            "patchclient.dll,Patch", "patch.lotro.com:6015", "--language=English", "--productcode", "LOTRO", "--highres",
         ]])
         #expect(try backups.current() == .init())
+    }
+
+    /// As an argument of its own, CrossOver would turn `DE` into the path of the `de` folder. The real patcher ignores a name that it doesn't know, and still reports success.
+    @Test(arguments: [(GameLanguage.english, "--language=English"), (.german, "--language=DE"), (.french, "--language=FR")])
+    func patchesTheChosenLanguage(language: GameLanguage, option: String) async throws {
+        let patcher = FakePatcher([Self.nothing, Self.nothing, Self.nothing])
+        _ = try await updater(patcher, language: language).update { _ in }
+        _ = try await updater(patcher, language: language).update(isRepair: true) { _ in }
+        _ = try await updater(patcher, language: language).preview()
+        let common = ["patchclient.dll,Patch", "patch.lotro.com:6015", option, "--productcode", "LOTRO"]
+        let expected: [[String]] = [common + ["--highres"], common + ["--highres"], common + ["--filesonly", "--noapply"]]
+        #expect(patcher.runs.map { Array($0.dropFirst(9)) } == expected)
     }
 
     @Test func aPreviewInstallsNothingAndMakesNoBackup() async throws {

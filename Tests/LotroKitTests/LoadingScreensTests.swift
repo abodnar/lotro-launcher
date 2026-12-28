@@ -38,7 +38,7 @@ import Testing
 
     @Test func fetchesNewImagesOverHTTPS() async throws {
         let http = server([entry(one), entry(#"raw\en\logo\two.jpg"#)])
-        #expect(try await screens(http).refresh(list: list) == 2)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 2)
         #expect(installed()?.prefix(2) == Data([0xFF, 0xD8]))
         #expect(installed("raw/en/logo/two.jpg") == installed())
         #expect(http.requests.allSatisfy { $0.url?.scheme == "https" })
@@ -46,19 +46,19 @@ import Testing
 
     @Test func unchangedImagesAreNotDownloadedAgain() async throws {
         let http = server([entry(one)])
-        _ = try await screens(http).refresh(list: list)
+        _ = try await screens(http).refresh(list: list, language: .english)
         #expect(http.requests.last?.value(forHTTPHeaderField: "If-None-Match") == nil)
-        #expect(try await screens(http).refresh(list: list) == 0)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 0)
         #expect(http.requests.last?.value(forHTTPHeaderField: "If-None-Match") != nil)
-        #expect(try await screens(server([entry(one)], version: "22")).refresh(list: list) == 1)
+        #expect(try await screens(server([entry(one)], version: "22")).refresh(list: list, language: .english) == 1)
     }
 
     /// Restoring a backup brings back older images.
     @Test func anImageChangedHereIsFetchedAgain() async throws {
         let http = server([entry(one)])
-        _ = try await screens(http).refresh(list: list)
+        _ = try await screens(http).refresh(list: list, language: .english)
         try folder.write("restored", to: "Game/raw/en/logo/one.jpg")
-        #expect(try await screens(http).refresh(list: list) == 1)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 1)
         #expect(installed()?.first == 0xFF)
     }
 
@@ -67,31 +67,38 @@ import Testing
     ])
     func otherFilesAreIgnored(name: String) async throws {
         let http = server([entry(name)])
-        #expect(try await screens(http).refresh(list: list) == 0)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 0)
         #expect(http.requests.count == 1)
+    }
+
+    @Test func eachLanguageHasItsOwn() async throws {
+        let http = server([entry(one), entry(#"raw\de\logo\one_de.jpg"#)])
+        #expect(try await screens(http).refresh(list: list, language: .german) == 1)
+        #expect(installed("raw/de/logo/one_de.jpg")?.first == 0xFF)
+        #expect(installed() == Data("old".utf8))
     }
 
     @Test func imagesComeOnlyFromSSG() async throws {
         let http = server([entry(one, "http://example.com/one.jpg")])
-        #expect(try await screens(http).refresh(list: list) == 0)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 0)
         #expect(http.requests.count == 1)
     }
 
     @Test func aFailedDownloadKeepsTheOldImage() async throws {
-        #expect(try await screens(server([entry(one)], failing: true)).refresh(list: list) == 0)
+        #expect(try await screens(server([entry(one)], failing: true)).refresh(list: list, language: .english) == 0)
         #expect(installed() == Data("old".utf8))
     }
 
     @Test func aReplyThatIsNotAnImageIsIgnored() async throws {
         let entries = "<FileList>\(entry(one))</FileList>"
         let http = FakeHTTP { $0.url!.path == "/list.xml" ? (200, Data(entries.utf8)) : (200, Data("<html>".utf8)) }
-        #expect(try await screens(http).refresh(list: list) == 0)
+        #expect(try await screens(http).refresh(list: list, language: .english) == 0)
         #expect(installed() == Data("old".utf8))
     }
 
     @Test func nothingIsWrittenDuringAnUpdate() async throws {
         let lock = try backups.lock()
-        await #expect(throws: BackupError.busy) { try await screens(server([entry(one)])).refresh(list: list) }
+        await #expect(throws: BackupError.busy) { try await screens(server([entry(one)])).refresh(list: list, language: .english) }
         #expect(installed() == Data("old".utf8))
         withExtendedLifetime(lock) {}
     }
@@ -99,7 +106,8 @@ import Testing
     @Test func aLinkOutOfTheGameIsNotFollowed() async throws {
         try folder.write("mine", to: "Elsewhere/one.jpg")
         try FileManager.default.createSymbolicLink(at: game.appending(path: "raw/en/link"), withDestinationURL: folder.url.appending(path: "Elsewhere"))
-        #expect(try await screens(server([entry(#"raw\en\link\one.jpg"#)])).refresh(list: list) == 0)
+        #expect(try await screens(server([entry(#"raw\en\link\one.jpg"#), entry(#"raw\en\link\new.jpg"#)])).refresh(list: list, language: .english) == 0)
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appending(path: "Elsewhere/new.jpg").path))
         #expect(try String(contentsOf: folder.url.appending(path: "Elsewhere/one.jpg"), encoding: .utf8) == "mine")
     }
 }

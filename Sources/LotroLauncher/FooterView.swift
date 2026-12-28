@@ -54,6 +54,16 @@ struct FooterView: View {
             }
         case .starting: waiting("Starting LOTRO…")
         case .playing: message("LOTRO is running", "Have fun.") {}
+        case .downloadingLanguage(let language, let done, let total):
+            HStack(spacing: 16) {
+                LanguageProgressView(language: language, done: done, total: total)
+                Button("Cancel") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
+            }
+        case .languageFailed(let language, let reason):
+            message("\(language.name) wasn't added", "\(reason) The game is still in \(model.settings.gameLanguage.name).") {
+                Button("Not Now") { Task { await model.cancelLanguage() } }.controlSize(.large).keyboardShortcut(.cancelAction)
+                action("Try Again") { await model.retry() }
+            }
         case .busy(let process): waiting("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…")
         case .offline where model.serversAreDown:
             message(model.outage?.title ?? "", model.outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.") {
@@ -215,6 +225,26 @@ private struct SubscriptionView: View {
             .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
         }
         .onAppear { chosen = subscriptions.first?.id ?? "" }
+    }
+}
+
+struct LanguageProgressView: View {
+    let language: GameLanguage
+    let done, total: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Downloading \(language.name)").font(.headline)
+            // With nothing left to download, what's here is still being checked.
+            if done < total { ProgressView(value: Double(done), total: Double(total)) } else { ProgressView().progressViewStyle(.linear) }
+            Text(detail).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    var detail: String {
+        func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
+        return done < total ? "\(size(done)) of \(size(total)). If you cancel, you can go on later." : "Checking the files"
     }
 }
 

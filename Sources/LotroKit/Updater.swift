@@ -16,6 +16,7 @@ public struct Updater: Sendable {
 
     private let install: GameInstall
     private let patchServer: String
+    private let language: GameLanguage
     private let processes: any ProcessRunner
     private let backups: BackupStore
     private let logFolder: URL
@@ -23,11 +24,12 @@ public struct Updater: Sendable {
     private let lastWake: @Sendable () -> Date
     private let pause: @Sendable (Duration) async throws -> Void
 
-    public init(install: GameInstall, patchServer: String, processes: any ProcessRunner, backups: BackupStore, logFolder: URL,
+    public init(install: GameInstall, patchServer: String, language: GameLanguage, processes: any ProcessRunner, backups: BackupStore, logFolder: URL,
                 note: @escaping @Sendable (String) -> Void = { _ in }, lastWake: @escaping @Sendable () -> Date = { LotroKit.lastWake() },
                 pause: @escaping @Sendable (Duration) async throws -> Void) {
         self.install = install
         self.patchServer = patchServer
+        self.language = language
         self.processes = processes
         self.backups = backups
         self.logFolder = logFolder
@@ -186,15 +188,17 @@ public struct Updater: Sendable {
         // One is left over only if the app ended before the patcher did.
         keepLog("unfinished")
         let clock = ContinuousClock(), start = clock.now
-        note("Patcher started for \(mode == .full ? "an update" : "a preview")")
+        note("Patcher started for \(mode == .full ? "an update" : "a preview") in \(language.name)")
         func ended(_ result: String, _ detail: String) {
             note("Patcher ended after \((clock.now - start).formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)))): \(detail)")
             keepLog(result)
         }
+        // As an argument of its own, `DE` would be turned into the path of the game's `de` folder by CrossOver.
+        // The patcher ignores a language that it doesn't know, and still reports success.
         let arguments = [
             "--bottle", install.bottleName, "--no-gui", "--no-update", "--wait", "--workdir", install.gameFolder.path,
             "--cx-app", #"C:\windows\syswow64\rundll32.exe"#, "patchclient.dll,Patch", patchServer,
-            "--language", "English", "--productcode", "LOTRO",
+            "--language=\(language.gameName)", "--productcode", "LOTRO",
         ] + options
         let watch = Task {
             var stopped = false

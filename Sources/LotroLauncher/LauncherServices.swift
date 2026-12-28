@@ -8,6 +8,7 @@ struct LaunchRequest: Sendable {
     let status: WorldStatus
     let session: Session
     let subscription: Subscription
+    let language: GameLanguage
     let client: GameRunner.Client
     let resetDisplay: Bool
 }
@@ -21,14 +22,14 @@ struct LauncherServices: Sendable {
     var checkServers: @Sendable () async throws -> Void
     /// Whether this Mac's own connection works, whatever state the game's servers are in.
     var isOnline: @Sendable () async -> Bool
-    var news: @Sendable (LauncherConfig) async throws -> [NewsItem]
+    var news: @Sendable (LauncherConfig, GameLanguage) async throws -> [NewsItem]
     var lastPlayedWorld: @Sendable () -> String?
 
     var login: @Sendable (_ server: URL, _ username: String, _ password: String) async throws -> Session
     var queue: @Sendable (LaunchRequest, _ onPosition: @escaping @Sendable (Int) -> Void) async throws -> Void
 
-    var preview: @Sendable (_ patchServer: String) async throws -> Bool
-    var update: @Sendable (_ patchServer: String, _ isRepair: Bool, _ onProgress: @escaping @Sendable (PatchProgress) -> Void) async throws -> UpdateResult
+    var preview: @Sendable (_ patchServer: String, GameLanguage) async throws -> Bool
+    var update: @Sendable (_ patchServer: String, GameLanguage, _ isRepair: Bool, _ onProgress: @escaping @Sendable (PatchProgress) -> Void) async throws -> UpdateResult
     var restore: @Sendable () async throws -> UpdateResult
     var backupState: @Sendable () throws -> BackupStore.State
     var recover: @Sendable () throws -> BackupStore.State
@@ -44,7 +45,18 @@ struct LauncherServices: Sendable {
     var bringGameForward: @MainActor @Sendable () -> Bool
     var openOfficialLauncher: @Sendable () throws -> Void
     var warmGameLogic: @Sendable () async -> Void
-    var refreshLoadingScreens: @Sendable (LauncherConfig) async -> Void
+    var refreshLoadingScreens: @Sendable (LauncherConfig, GameLanguage) async -> Void
+
+    var installedLanguages: @Sendable () -> [GameLanguage]
+    var planLanguage: @Sendable (_ from: GameLanguage, _ to: GameLanguage, LauncherConfig) async throws -> LanguagePlan
+    /// Downloads what's missing, and adds it to the game once it's complete. Reports how many bytes are here.
+    var installLanguage: @Sendable (LanguagePlan, _ onProgress: @escaping @Sendable (Int) -> Void) async throws -> Void
+    /// Whether the patcher really changed to the new language, which its report doesn't tell.
+    var isLanguagePatched: @Sendable (LanguagePlan) -> Bool
+    /// Deletes what only the old language uses.
+    var removeOldLanguage: @Sendable (LanguagePlan) throws -> Void
+    /// Keeps a copy of the game's settings from before it's played in this language.
+    var savePreferences: @Sendable (_ before: GameLanguage) throws -> Void
 
     /// Asks the person the first time. Returns whether notifications are allowed.
     var allowNotifications: @Sendable () async -> Bool

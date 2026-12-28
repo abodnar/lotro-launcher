@@ -57,6 +57,13 @@ final class Outside: @unchecked Sendable {
     var iniWorld: String?
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     var requests: [LaunchRequest] = []
+    var installed = [GameLanguage.english]
+    var languageError: (any Error)?
+    /// Runs in the middle of a language download.
+    var duringLanguage: @Sendable () async throws -> Void = {}
+    var preferencesFail = false
+    /// Whether the patcher really changes the language. It says so either way.
+    var patcherKnowsLanguage = true
 
     func reachServers() throws {
         guard isOnline else { throw URLError(.notConnectedToInternet) }
@@ -95,7 +102,7 @@ struct FakeCredentials: CredentialStore {
                 try outside.reachServers()
                 return Datacenter(worlds: worlds, authServer: URL(string: "https://gls.lotro.com/a")!, patchServer: "p:1", configURL: URL(string: "https://gls.lotro.com/c")!)
             },
-            config: { _ in LauncherConfig(["DisablePatch": outside.patchingIsOff ? "true" : "false", "URL.Support": "https://help.standingstonegames.com", "URL.Account": "https://my.example/?l={lang}"]) },
+            config: { _ in LauncherConfig(["DisablePatch": outside.patchingIsOff ? "true" : "false", "URL.Support": "https://help.standingstonegames.com", "URL.Account": "https://my.example/?l={lang}", "URL.BannerSource": "http://live.lotro.com/{lang}.png"]) },
             status: {
                 outside.note("status \($0.id)")
                 outside.whileLoading()
@@ -110,7 +117,7 @@ struct FakeCredentials: CredentialStore {
                 try outside.reachServers()
             },
             isOnline: { outside.note("check online"); return outside.isOnline },
-            news: { _ in outside.news },
+            news: { _, language in outside.note("news \(language)"); return outside.news },
             lastPlayedWorld: { outside.iniWorld },
             login: { _, username, password in
                 outside.note("login \(username) \(password)")
@@ -122,15 +129,15 @@ struct FakeCredentials: CredentialStore {
                 outside.positions.forEach(onPosition)
                 if outside.queueHangs { try await Task.sleep(for: .seconds(60)) }
             },
-            preview: { _ in
-                outside.note("preview")
+            preview: { _, language in
+                outside.note(language == .english ? "preview" : "preview \(language)")
                 await outside.duringCheck()
                 if outside.previewIsSilent { throw URLError(.cannotConnectToHost) }
                 if outside.previewFails { throw ServerError(reason: "broken") }
                 return outside.pendingPreview
             },
-            update: { server, isRepair, onProgress in
-                outside.note(isRepair ? "repair" : "update \(server)")
+            update: { server, language, isRepair, onProgress in
+                outside.note((isRepair ? "repair" : "update \(server)") + (language == .english ? "" : " \(language)"))
                 await outside.duringCheck()
                 outside.progress.forEach(onProgress)
                 await outside.afterProgress()
@@ -156,7 +163,25 @@ struct FakeCredentials: CredentialStore {
                 if outside.launcherFails { throw ServerError(reason: "broken") }
             },
             warmGameLogic: { outside.note("warm") },
-            refreshLoadingScreens: { _ in outside.note("screens") },
+            refreshLoadingScreens: { _, language in outside.note(language == .english ? "screens" : "screens \(language)") },
+            installedLanguages: { outside.installed },
+            planLanguage: { from, to, _ in LanguagePlan(from: from, to: to, files: [], missing: [], leftovers: ["old"], mark: nil) },
+            installLanguage: { plan, onProgress in
+                outside.note("install \(plan.to)")
+                onProgress(5)
+                try await outside.duringLanguage()
+                if let error = outside.languageError { throw error }
+                outside.installed.append(plan.to)
+            },
+            isLanguagePatched: { _ in outside.patcherKnowsLanguage },
+            removeOldLanguage: { plan in
+                outside.note("remove \(plan.from)")
+                outside.installed.removeAll { $0 == plan.from }
+            },
+            savePreferences: {
+                outside.note("save preferences before \($0)")
+                if outside.preferencesFail { throw CocoaError(.fileWriteNoPermission) }
+            },
             allowNotifications: {
                 outside.note("ask to notify")
                 await outside.whileAskingToNotify()

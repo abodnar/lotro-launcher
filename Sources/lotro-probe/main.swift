@@ -1,6 +1,7 @@
 // Live checks run by hand. Never prints a password, ticket, username or subscription name.
 import Foundation
 import LotroKit
+import Synchronization
 
 setlinebuf(stdout)
 
@@ -91,7 +92,7 @@ func play() async throws {
 
     let runner = GameRunner(install: install, processes: processes) { try await Task.sleep(for: $0) }
     let arguments = try runner.arguments(config: config, authServer: center.authServer, world: world, status: status, session: session,
-                                         subscription: subscription, client: .x64, resetDisplay: false)
+                                         subscription: subscription, language: .english, client: .x64, resetDisplay: false)
     // Runs CrossOver attached, so its own errors can be shown. The app starts it detached.
     let log = FileManager.default.temporaryDirectory.appending(path: "lotro-probe-\(UUID().uuidString).log")
     defer { try? FileManager.default.removeItem(at: log) }
@@ -121,29 +122,38 @@ func play() async throws {
     print(last == .game ? "The game is running. This tool is done; the game should stay open." : "The game isn't running.")
 }
 
+/// The size and date of every file, to show that a folder wasn't changed.
+func listing(_ folder: URL) throws -> [String: String] {
+    var result: [String: String] = [:]
+    for case let file as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])! {
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        result[file.path] = "\(values.fileSize ?? 0) \(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+    }
+    return result
+}
+
+/// Makes a throwaway clone of the game in a work folder, which the caller deletes, and lists the live folder as it was before.
+func cloneGame() throws -> (install: GameInstall, clone: URL, work: URL, before: [String: String]) {
+    let install = try findGame(), work = URL.applicationSupportDirectory.appending(path: "LOTRO Launcher Test")
+    guard !FileManager.default.fileExists(atPath: work.path) else { throw ProbeError(description: "Remove \(work.path) first.") }
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    do {
+        let before = try listing(install.gameFolder), clone = work.appending(path: install.gameFolder.lastPathComponent)
+        guard clonefile(install.gameFolder.path, clone.path, 0) == 0 else { throw ProbeError(description: "The clone couldn't be made.") }
+        return (install, clone, work, before)
+    } catch {
+        try? FileManager.default.removeItem(at: work)
+        throw error
+    }
+}
+
 /// Repairs a throwaway clone of the game, to exercise the real patcher without touching the live folder.
 /// Another `server` can stand in for SSG's, such as one that never answers.
 /// Files in `older`, laid out like the game folder, replace the clone's own first, to give the patcher a real update to do.
 func patchClone(server: String? = nil, older: URL? = nil) async throws {
-    let install = try findGame(), files = FileManager.default
-    let center = try await ServerClient(http: URLSessionHTTP()).datacenter()
-    let work = URL.applicationSupportDirectory.appending(path: "LOTRO Launcher Test")
-    guard !files.fileExists(atPath: work.path) else { throw ProbeError(description: "Remove \(work.path) first.") }
-    try files.createDirectory(at: work, withIntermediateDirectories: true)
+    let files = FileManager.default, center = try await ServerClient(http: URLSessionHTTP()).datacenter()
+    let (install, clone, work, before) = try cloneGame()
     defer { try? files.removeItem(at: work) }
-
-    func listing() throws -> [String: String] {
-        var result: [String: String] = [:]
-        for case let file as URL in files.enumerator(at: install.gameFolder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])! {
-            let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            result[file.path] = "\(values.fileSize ?? 0) \(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
-        }
-        return result
-    }
-
-    let before = try listing()
-    let clone = work.appending(path: install.gameFolder.lastPathComponent)
-    guard clonefile(install.gameFolder.path, clone.path, 0) == 0 else { throw ProbeError(description: "The clone couldn't be made.") }
     var replaced: [String] = []
     if let older {
         for path in try files.subpathsOfDirectory(atPath: older.path) {
@@ -157,13 +167,13 @@ func patchClone(server: String? = nil, older: URL? = nil) async throws {
         try files.removeItem(at: clone.appending(path: "lua51.dll"))
     }
     let backups = BackupStore(gameFolder: clone, storage: work.appending(path: "Backups"), note: { print("  [log]", $0) })
-    let updater = Updater(install: GameInstall(wine: install.wine, bottleName: install.bottleName, gameFolder: clone), patchServer: server ?? center.patchServer,
+    let updater = Updater(install: GameInstall(wine: install.wine, bottleName: install.bottleName, gameFolder: clone), patchServer: server ?? center.patchServer, language: .english,
                           processes: SystemProcessRunner(), backups: backups, logFolder: work.appending(path: "Logs"), note: { print("  [log]", $0) }) { try await Task.sleep(for: $0) }
     if server != nil {
         print("Result:", try await updater.update { _ in })
         print("Backups:", try backups.current())
         print("Patcher left running:", try SystemProcessRunner().gameProcess())
-        print("Live folder unchanged:", try listing() == before)
+        print("Live folder unchanged:", try listing(install.gameFolder) == before)
         return
     }
     if let older {
@@ -182,7 +192,7 @@ func patchClone(server: String? = nil, older: URL? = nil) async throws {
         print("Second run:", try await updater.update { _ in })
         print("Restore:", try await updater.restore())
         print("Older files back after restoring: \(same(older).count) of \(replaced.count)")
-        print("Live folder unchanged:", try listing() == before)
+        print("Live folder unchanged:", try listing(install.gameFolder) == before)
         return
     }
     print("Update pending:", try await updater.preview())
@@ -192,7 +202,79 @@ func patchClone(server: String? = nil, older: URL? = nil) async throws {
     print("Second run:", try await updater.update { _ in })
     print("Restore:", try await updater.restore())
     print("File missing again after restoring:", !files.fileExists(atPath: clone.appending(path: "lua51.dll").path))
-    print("Live folder unchanged:", try listing() == before)
+    print("Live folder unchanged:", try listing(install.gameFolder) == before)
+}
+
+/// Changes the language of a throwaway clone from English and back, with the app's own code and the real patcher.
+/// If 50 MB or more still have to be downloaded, that's cancelled partway and taken up again. Downloads stay in `cache`, for the next run.
+func languageClone(_ language: GameLanguage, cache: URL) async throws {
+    let http = URLSessionHTTP(), files = FileManager.default, clock = ContinuousClock()
+    let center = try await ServerClient(http: http).datacenter(), config = try await ServerClient(http: http).config(at: center.configURL)
+    let (install, clone, work, before) = try cloneGame()
+    defer { try? files.removeItem(at: work) }
+    let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }, note: @Sendable (String) -> Void = { print("  [log]", $0) }
+    let backups = BackupStore(gameFolder: clone, storage: work.appending(path: "Backups"), note: note)
+    let languages = LanguageFiles(server: URLSessionDownloader(), processes: SystemProcessRunner(), gameFolder: clone, staging: cache, backups: backups,
+                                  freeSpace: { try freeSpace(on: work) }, keepsDownloads: true, note: note, pause: pause)
+
+    func sizes() throws -> [String: String] {
+        try listing(clone).reduce(into: [:]) { $0[$1.key.replacing(clone.path + "/", with: "")] = String($1.value.split(separator: " ")[0]) }
+    }
+    /// Says what the patcher did, and which files came, went or changed size.
+    func update(_ name: String, _ language: GameLanguage) async throws {
+        let updater = Updater(install: GameInstall(wine: install.wine, bottleName: install.bottleName, gameFolder: clone), patchServer: center.patchServer, language: language,
+                              processes: SystemProcessRunner(), backups: backups, logFolder: work.appending(path: "Logs"), note: note, pause: pause)
+        let start = clock.now, old = try sizes(), space = try freeSpace(on: work), last = Mutex(PatchProgress())
+        let result = try await updater.update { progress in last.withLock { $0 = progress } }, end = last.withLock { $0 }
+        print("\(name): \(result) in", (clock.now - start).formatted(.units(allowed: [.seconds])),
+              "- files \(end.filesTotal), data patches \(end.dataPatches), bytes \(end.bytesTotal), space used \(space - (try freeSpace(on: work)))")
+        let new = try sizes()
+        print("  new or another size:", new.filter { old[$0.key] != $0.value }.map { "\($0.key) \(old[$0.key] ?? "-") -> \($0.value)" }.sorted())
+        print("  gone:", old.keys.filter { new[$0] == nil }.sorted(), "languages:", GameLanguage.installed(in: clone).map(\.name))
+    }
+    func remove(_ plan: LanguagePlan) throws {
+        let full = Set(try sizes().keys)
+        print("Removed \(plan.from.name): \(try languages.remove(plan)) files, exactly the listed ones:", full.subtracting(try sizes().keys) == Set(plan.leftovers))
+    }
+
+    try await update("English, as installed", .english)
+    let plan = try await languages.plan(from: .english, to: language, config: config)
+    print("To download: \(plan.downloadSize) bytes. To remove: \(plan.leftovers.count) files")
+    let original = try listing(clone)
+    func downloaded() throws -> Int { try listing(cache).values.reduce(0) { $0 + (Int($1.split(separator: " ")[0]) ?? 0) } }
+    let here = try downloaded()
+    if plan.downloadSize - here >= 50_000_000 {
+        let first = Task { try await languages.install(plan) { _ in } }
+        while try downloaded() < here + 25_000_000 { try await Task.sleep(for: .milliseconds(200)) }
+        first.cancel()
+        do { try await first.value; print("Finished before it could be cancelled") } catch { print("Cancelled:", error, "- clone unchanged:", try listing(clone) == original) }
+    }
+    let start = clock.now
+    try await languages.install(plan) { _ in }
+    print("Added in", (clock.now - start).formatted(.units(allowed: [.seconds])))
+    let added = try listing(clone)
+    print("Files that were there before unchanged:", original.allSatisfy { added[$0.key] == $0.value || (try? files.contentsOfDirectory(atPath: $0.key)) != nil })
+    print("Taken for \(language.name) before the patcher ran:", languages.isPatched(plan))
+    do { try languages.remove(plan); print("English was removed too early!") } catch { print("English can't be removed yet:", error) }
+
+    try await update("Update in \(language.name)", language)
+    print("Taken for \(language.name) now:", languages.isPatched(plan))
+    try await update("Second run", language)
+    try remove(plan)
+    try await update("Without English", language)
+
+    // English comes from the live folder here, which saves downloading it.
+    for path in plan.leftovers {
+        guard clonefile(install.gameFolder.appending(path: path).path, clone.appending(path: path).path, 0) == 0 else { throw ProbeError(description: "\(path) couldn't be copied.") }
+    }
+    let back = try await languages.plan(from: language, to: .english, config: config)
+    print("Back to English, to download: \(back.downloadSize) bytes. Taken for English:", languages.isPatched(back))
+    try await update("Back to English", .english)
+    print("Taken for English now:", languages.isPatched(back))
+    try remove(back)
+    try await update("Without \(language.name)", .english)
+    print("Live folder unchanged:", try listing(install.gameFolder) == before)
+    print("Patcher left running:", try SystemProcessRunner().gameProcess())
 }
 
 do {
@@ -218,7 +300,7 @@ do {
         let config = try await client.config(at: try await client.datacenter().configURL)
         let screens = LoadingScreens(http: http, gameFolder: game, backups: BackupStore(gameFolder: game, storage: work.appending(path: "Backups")), records: work.appending(path: "records.json"))
         for name in ["First run", "Second run"] {
-            let start = clock.now, count = try await screens.refresh(list: URL(string: config["URL.DownloadFilesList"]!)!)
+            let start = clock.now, count = try await screens.refresh(list: URL(string: config["URL.DownloadFilesList"]!)!, language: .english)
             print("\(name): \(count) replaced,", (clock.now - start).formatted(.units(allowed: [.milliseconds])))
         }
         let installed = try findGame().gameFolder.appending(path: "raw/en/logo"), new = game.appending(path: "raw/en/logo")
@@ -251,9 +333,14 @@ do {
         print(same ? "Unlocked: it matches." : "Unlocked, but it doesn't match.")
         if !isFirstRun { try FileManager.default.removeItem(at: folder); print("Cleaned up.") }
     case "patch-clone": try await patchClone(server: CommandLine.arguments.dropFirst(2).first)
+    case "language-clone":
+        guard let language = CommandLine.arguments.dropFirst(2).first.flatMap(GameLanguage.init(rawValue:)), language != .english, let cache = CommandLine.arguments.dropFirst(3).first else {
+            throw ProbeError(description: "Name a language, de or fr, and a folder to keep the downloads in.")
+        }
+        try await languageClone(language, cache: URL(filePath: cache))
     case "detect":
         while true { print(try SystemProcessRunner().gameProcess()); try await Task.sleep(for: .seconds(1)) }
-    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | loading-screens | times | touchid | detect")
+    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | loading-screens | times | touchid | detect")
     }
 } catch LoginError.rejected {
     // The server's message could repeat the username.

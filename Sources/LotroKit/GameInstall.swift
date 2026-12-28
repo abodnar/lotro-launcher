@@ -37,6 +37,17 @@ public struct GameInstall: Sendable, Equatable {
     }
 }
 
+/// Where a file in the game folder is, or `nil` if a link on the way would lead somewhere else.
+func file(at path: String, inside gameFolder: URL) -> URL? {
+    var place = gameFolder
+    for part in path.split(separator: "/") {
+        place.append(path: String(part))
+        var info = stat()
+        if lstat(place.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK { return nil }
+    }
+    return place
+}
+
 /// The most recent world recorded by the official launcher, such as `Peregrin`.
 public func lastPlayedWorld(preferencesINI: String) -> String? {
     for line in preferencesINI.split(whereSeparator: \.isNewline) where line.hasPrefix("WorldName_1=") {

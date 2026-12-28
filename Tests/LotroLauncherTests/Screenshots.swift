@@ -25,6 +25,9 @@ import Testing
             ("subscriptions", .chooseSubscription([.init(id: "1", title: "First"), .init(id: "2", title: "Second")])), ("queued", .queued(position: 1204)),
             ("starting", .starting), ("playing", .playing), ("busy", .busy(.officialLauncher)), ("offline", .offline), ("silent", .patchServerSilent),
             ("error", .error("Peregrin [RP] isn't available right now.")), ("missing", .missing(.crossOverMissing)),
+            ("language", .downloadingLanguage(.german, done: 1_200_000_000, total: 4_616_670_872)), ("language-checking", .downloadingLanguage(.german, done: 1, total: 1)),
+            ("language-space", .languageFailed(.german, "There isn't enough free space. German needs 9.62 GB while it's being added.")),
+            ("language-failed", .languageFailed(.german, "The internet connection was lost.")), ("language-unproven", .languageFailed(.german, LauncherModel.notPatched(.german))),
         ]
         let tests = LauncherModelTests()
         tests.outside.backup.kept = .init(folder: "f", inode: 1, date: .now)
@@ -51,8 +54,32 @@ import Testing
             model.show(.ready)
             try await draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "settings-\(appearance == .aqua ? "light" : "dark").png"))
         }
+        try await drawLanguageQuestion(in: folder)
         try await drawWorldStatus(in: folder)
         if BannerView.sample != nil { try await drawForReadme(model, in: folder) }
+    }
+
+    private func drawLanguageQuestion(in folder: URL) async throws {
+        let file = try #require(GameFile(listed: "client_local_DE.dat", from: #"\client_local_DE.dat"#, size: 4_616_670_872, md5: String(repeating: "0", count: 32),
+                                         base: URL(string: "http://installer.lotro.com/")!, language: .german))
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let question = languageQuestion(LanguagePlan(from: .english, to: .german, files: [file], missing: [file], leftovers: [], mark: nil))
+            let window = question.window
+            window.appearance = NSAppearance(named: appearance)
+            question.layout()
+            // It takes on the appearance only once it's on a screen.
+            window.setFrameOrigin(CGPoint(x: -5000, y: -5000))
+            window.orderBack(nil)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(250))
+            let view = try #require(window.contentView), panel = NSBox(frame: view.bounds)
+            // The panel's own background isn't part of the view.
+            (panel.boxType, panel.borderWidth, panel.fillColor) = (.custom, 0, .windowBackgroundColor)
+            view.addSubview(panel, positioned: .below, relativeTo: view.subviews.first)
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try write(bitmap, to: folder.appending(path: "language-question-\(appearance == .aqua ? "light" : "dark").png"))
+        }
     }
 
     /// The states of a chosen world that isn't simply online.

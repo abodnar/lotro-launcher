@@ -44,10 +44,14 @@ extension LauncherServices {
         let backups = BackupStore(gameFolder: install.gameFolder, storage: folder.appending(path: "Backups"), note: note)
         let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         let runner = GameRunner(install: install, processes: processes, pause: pause)
-        // Only previews and updates use the patch server's address.
-        let updater: @Sendable (String) -> Updater = {
-            Updater(install: install, patchServer: $0, processes: processes, backups: backups, logFolder: folder.appending(path: "Logs"), note: note, pause: pause)
+        // Only previews and updates use the patch server's address and the language.
+        let updater: @Sendable (String, GameLanguage) -> Updater = {
+            Updater(install: install, patchServer: $0, language: $1, processes: processes, backups: backups, logFolder: folder.appending(path: "Logs"), note: note, pause: pause)
         }
+
+        let languages = LanguageFiles(server: URLSessionDownloader(), processes: processes, gameFolder: install.gameFolder, staging: folder.appending(path: "Language Files"),
+                                      backups: backups, freeSpace: { try freeSpace(on: folder) }, note: note, pause: pause)
+        let preferences = URL.documentsDirectory.appending(path: "The Lord of the Rings Online/UserPreferences.ini")
 
         return LauncherServices(
             datacenter: { try await client.datacenter() },
@@ -60,44 +64,55 @@ extension LauncherServices {
                 request.httpMethod = "HEAD"
                 return (try? await plainHTTP.send(request)) != nil
             },
-            news: { config in
-                guard let address = config["URL.NewsFeed"]?.replacing("{lang}", with: "en"), let url = URL(string: address) else { return [] }
+            news: { config, language in
+                guard let address = config["URL.NewsFeed"]?.replacing("{lang}", with: language.rawValue), let url = URL(string: address) else { return [] }
                 return try parseNews(try await http.send(URLRequest(url: secured(url))).0)
             },
-            lastPlayedWorld: {
-                let file = URL.documentsDirectory.appending(path: "The Lord of the Rings Online/UserPreferences.ini")
-                return (try? String(contentsOf: file, encoding: .utf8)).flatMap(LotroKit.lastPlayedWorld(preferencesINI:))
-            },
+            lastPlayedWorld: { (try? String(contentsOf: preferences, encoding: .utf8)).flatMap(LotroKit.lastPlayedWorld(preferencesINI:)) },
             login: { try await LoginClient(http: http).login(server: $0, username: $1, password: $2) },
             queue: { request, onPosition in
                 try await LoginQueue(http: http, config: request.config, pause: pause).wait(
                     status: request.status, session: request.session, subscription: request.subscription, onPosition: onPosition)
             },
-            preview: { try await updater($0).preview() },
-            update: { try await updater($0).update(isRepair: $1, onProgress: $2) },
-            restore: { try await updater("").restore() },
+            preview: { try await updater($0, $1).preview() },
+            update: { try await updater($0, $1).update(isRepair: $2, onProgress: $3) },
+            restore: { try await updater("", .english).restore() },
             backupState: { try backups.current() },
-            recover: { try updater("").recover() },
-            expireBackup: { try updater("").expireBackup(now: .now) },
-            stopSilentPatcher: { try await updater("").stopSilentPatcher() },
-            stopStuckPatcher: { try updater("").stopStuckPatcher() },
+            recover: { try updater("", .english).recover() },
+            expireBackup: {
+                try updater("", .english).expireBackup(now: .now)
+                try languages.expireDownloads(now: .now)
+            },
+            stopSilentPatcher: { try await updater("", .english).stopSilentPatcher() },
+            stopStuckPatcher: { try updater("", .english).stopStuckPatcher() },
             gameProcess: { try processes.gameProcess() },
             startGame: { request in
                 let clock = ContinuousClock(), start = clock.now
                 let result = try await runner.start(runner.arguments(
                     config: request.config, authServer: request.authServer, world: request.world, status: request.status, session: request.session,
-                    subscription: request.subscription, client: request.client, resetDisplay: request.resetDisplay))
+                    subscription: request.subscription, language: request.language, client: request.client, resetDisplay: request.resetDisplay))
                 note("Start of \(request.client.rawValue) on \(request.world.id): \(result) after \(Int((clock.now - start) / .seconds(1))) s")
                 return result
             },
             bringGameForward: { handFront(toProgram: "lotroclient") },
             openOfficialLauncher: { try runner.openOfficialLauncher() },
             warmGameLogic: { _ = await LotroKit.warmGameLogic(in: install.gameFolder) },
-            refreshLoadingScreens: { config in
+            refreshLoadingScreens: { config, language in
                 guard let list = config["URL.DownloadFilesList"].flatMap(URL.init(string:)) else { return }
                 // The images already in the game stay if this fails.
-                _ = try? await LoadingScreens(http: http, gameFolder: install.gameFolder, backups: backups, records: folder.appending(path: "LoadingScreens.json")).refresh(list: list)
+                _ = try? await LoadingScreens(http: http, gameFolder: install.gameFolder, backups: backups, records: folder.appending(path: "LoadingScreens.json")).refresh(list: list, language: language)
             },
+            installedLanguages: { GameLanguage.installed(in: install.gameFolder) },
+            planLanguage: { try await languages.plan(from: $0, to: $1, config: $2) },
+            installLanguage: { plan, onProgress in
+                // The Mac would go to sleep in the middle of a long download.
+                let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a game language")
+                defer { ProcessInfo.processInfo.endActivity(activity) }
+                try await languages.install(plan, onProgress: onProgress)
+            },
+            isLanguagePatched: { languages.isPatched($0) },
+            removeOldLanguage: { try languages.remove($0) },
+            savePreferences: { try saveCopy(ofPreferences: preferences, before: $0, in: folder.appending(path: "Saved Game Settings"), now: .now) },
             allowNotifications: { await Notifications.live.allow() },
             notify: { await Notifications.live.post($0, $1) },
             now: { .now },

@@ -45,6 +45,15 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>NSMicrophoneUsageDescription</key><string>LOTRO uses the microphone for voice chat. The game works without it.</string>
   <key>NSCameraUsageDescription</key><string>A Windows program is asking to use the camera. LOTRO works without it.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>LOTRO keeps its settings, plugins and screenshots in your Documents folder.</string>
+  <!-- SSG's server for the game's own files has no valid certificate. Each file from there is checked before it's used. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>installer.lotro.com</key>
+      <dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+    </dict>
+  </dict>
 </dict>
 </plist>
 PLIST

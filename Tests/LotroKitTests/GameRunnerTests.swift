@@ -27,19 +27,19 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         return (GameRunner(install: install, processes: processes) { _ in }, processes)
     }
 
-    func arguments(template: String? = nil, client: GameRunner.Client = .x64, reset: Bool = false) async throws -> [String] {
+    func arguments(template: String? = nil, language: GameLanguage = .english, client: GameRunner.Client = .x64, reset: Bool = false) async throws -> [String] {
         let data = try fixture("config.xml"), statusData = try fixture("status.xml")
         var config = try await ServerClient(http: FakeHTTP { _ in (200, data) }).config(at: URL(string: "https://gls.lotro.com/c")!)
         if let template { config = LauncherConfig(["GameClient.WIN32.ArgTemplate": template]) }
         let world = World(id: "Peregrin [RP]", statusURL: URL(string: "https://gls.lotro.com/s")!, chatServer: "64.37.178.11:2900")
         let status = try #require(try await ServerClient(http: FakeHTTP { _ in (200, statusData) }).status(of: world))
         return try runner().0.arguments(config: config, authServer: URL(string: "https://gls.lotro.com/auth")!, world: world, status: status,
-                                        session: session, subscription: subscription, client: client, resetDisplay: reset)
+                                        session: session, subscription: subscription, language: language, client: client, resetDisplay: reset)
     }
 
     @Test func buildsTheFullCommand() async throws {
         #expect(try await arguments() == [
-            "--bottle", "LOTRO", "--no-gui", "--no-update", "--workdir", folder,
+            "--bottle", "LOTRO", "--no-gui", "--no-update", "--no-convert", "--workdir", folder,
             "--cx-app", #"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online\x64\lotroclient64.exe"#,
             "-a", "SUB 1", "-h", "64.37.178.11:9004", "--glsticketdirect", "TICKET", "--chatserver", "64.37.178.11:2900",
             "--rodat", "on", "--language", "English", "--gametype", "LOTRO",
@@ -47,9 +47,16 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         ])
     }
 
+    @Test(arguments: [(GameLanguage.german, "DE"), (.french, "FR")]) func startsInTheChosenLanguage(language: GameLanguage, name: String) async throws {
+        let arguments = try await arguments(language: language)
+        #expect(arguments[arguments.firstIndex(of: "--language")! + 1] == name)
+        // Otherwise CrossOver turns the name into the path of the game's own `de` or `fr` folder, and the game starts in English.
+        #expect(try #require(arguments.firstIndex(of: "--no-convert")) < #require(arguments.firstIndex(of: "--cx-app")))
+    }
+
     @Test func the32BitClientUsesTheSameTemplate() async throws {
         let arguments = try await arguments(client: .x86)
-        #expect(arguments[7] == #"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online\lotroclient.exe"#)
+        #expect(arguments[8] == #"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online\lotroclient.exe"#)
         #expect(arguments.contains("TICKET"))
     }
 

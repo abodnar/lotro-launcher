@@ -1,3 +1,4 @@
+import AppKit
 import LotroKit
 import SwiftUI
 
@@ -20,6 +21,15 @@ struct SettingsView: View {
                 Toggle("Keep launcher open while playing", isOn: $settings.keepOpen)
             }
             Section {
+                Picker(selection: Binding { model.chosenLanguage } set: { choose($0, model) }) {
+                    ForEach(GameLanguage.allCases, id: \.self) { Text($0.ownName).tag($0) }
+                } label: {
+                    Text("Game language")
+                    Text("The news follows it. The launcher itself stays in English.")
+                }
+                .disabled(!model.canChangeLanguage)
+            }
+            Section {
                 Picker("Game client", selection: $settings.client) {
                     Text("64-bit").tag(GameRunner.Client.x64)
                     Text("32-bit").tag(GameRunner.Client.x86)
@@ -39,4 +49,37 @@ struct SettingsView: View {
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+@MainActor private func choose(_ language: GameLanguage, _ model: LauncherModel) {
+    Task {
+        do {
+            guard let plan = try await model.planLanguage(language) else { return }
+            // With everything here already, there's nothing to ask. The old language stays too.
+            var keepsOld = true
+            if plan.downloadSize > 0 {
+                let question = languageQuestion(plan)
+                guard question.runModal() == .alertFirstButtonReturn else { return }
+                keepsOld = question.suppressionButton?.state == .on
+            }
+            showMainWindow()
+            await model.changeLanguage(plan, keepsOld: keepsOld)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "The language couldn't be changed"
+            alert.informativeText = LauncherModel.message(for: error)
+            alert.runModal()
+        }
+    }
+}
+
+@MainActor func languageQuestion(_ plan: LanguagePlan) -> NSAlert {
+    let alert = NSAlert(), old = plan.from.name
+    alert.messageText = "Download \(plan.to.name) (\(plan.downloadSize.formatted(.byteCount(style: .file))))?"
+    alert.informativeText = "The game stays in \(old) until \(plan.to.name) is ready. \(old) is then removed, unless you keep it. It can take up to a week to get that space back, because the launcher keeps a backup of the game."
+    alert.addButton(withTitle: "Download")
+    alert.addButton(withTitle: "Cancel")
+    alert.showsSuppressionButton = true
+    alert.suppressionButton?.title = "Keep \(old) too"
+    return alert
 }

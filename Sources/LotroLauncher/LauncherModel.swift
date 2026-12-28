@@ -5,9 +5,9 @@ import Observation
 struct LauncherLinks: Equatable {
     var banner, bannerTarget, community, account, support: URL?
 
-    init(_ config: LauncherConfig? = nil) {
+    init(_ config: LauncherConfig? = nil, language: GameLanguage = .english) {
         func link(_ key: String) -> URL? {
-            guard let url = config?[key].flatMap({ URL(string: $0.replacing("{lang}", with: "en")) }), ["http", "https"].contains(url.scheme) else { return nil }
+            guard let url = config?[key].flatMap({ URL(string: $0.replacing("{lang}", with: language.rawValue)) }), ["http", "https"].contains(url.scheme) else { return nil }
             return url
         }
         banner = link("URL.BannerSource")
@@ -25,12 +25,13 @@ struct LauncherLinks: Equatable {
         case checking, updateAvailable, updating(PatchProgress), updateFailed(String), restoring
         case needsSignIn(message: String?), ready
         case signingIn, chooseSubscription([Subscription]), queued(position: Int), starting, playing
+        case downloadingLanguage(GameLanguage, done: Int, total: Int), languageFailed(GameLanguage, String)
         case busy(GameProcess), offline, patchServerSilent, error(String)
 
         /// Whether the person can start something new.
         var isSettled: Bool {
             switch self {
-            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .error: true
+            case .updateAvailable, .updateFailed, .needsSignIn, .ready, .offline, .patchServerSilent, .languageFailed, .error: true
             default: false
             }
         }
@@ -55,6 +56,8 @@ struct LauncherLinks: Equatable {
             case .queued(let position): "In the login queue at \(position)"
             case .starting: "Starting the game"
             case .playing: "The game is running"
+            case .downloadingLanguage(let language, _, _): "Adding \(language.name)"
+            case .languageFailed(let language, let reason): "\(language.name) wasn't added: \(reason)"
             case .busy(let process): "Waiting for another program: \(process)"
             case .offline: "Offline"
             case .patchServerSilent: "The patch server isn't answering"
@@ -144,10 +147,28 @@ struct LauncherLinks: Equatable {
     @ObservationIgnored var isQuitting = false
     let settings: LauncherSettings
 
+    /// A change of the game's language that isn't finished.
+    private struct LanguageChange {
+        let plan: LanguagePlan, keepsOld: Bool
+        /// Whether the new files are in the game folder, so that the patcher can go on from there.
+        var isInPlace = false
+    }
+    private var languageChange: LanguageChange?
+    /// The language in the settings, which may still be on its way.
+    var chosenLanguage: GameLanguage { languageChange?.plan.to ?? settings.gameLanguage }
+    /// Only a game that's known to be in order. The change ends with an update, so that has to be possible.
+    var canChangeLanguage: Bool {
+        switch phase {
+        case .ready, .needsSignIn, .error, .languageFailed: lastCheck != nil && !isPatchingOff && languageChange?.isInPlace != true
+        default: false
+        }
+    }
+
     @ObservationIgnored private let log: ActivityLog?
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
     @ObservationIgnored private(set) var warming: Task<Void, Never>?
     @ObservationIgnored private(set) var refreshingScreens: Task<Void, Never>?
+    @ObservationIgnored private(set) var loadingNews: Task<Void, Never>?
 
     @ObservationIgnored private let makeServices: (GameInstall) throws -> LauncherServices
     @ObservationIgnored private let locate: () throws(LocateError) -> GameInstall
@@ -207,6 +228,7 @@ struct LauncherLinks: Equatable {
         earlyProblem = nil
         hasRecovered = false
         stoppedUpdate = false
+        dropUnfinishedLanguage()
         let services: LauncherServices
         do {
             services = try makeServices(try locate())
@@ -220,11 +242,14 @@ struct LauncherLinks: Equatable {
         self.services = services
         savedUsername = credentials.savedUsername()
         log?.hide([savedUsername].compactMap(\.self))
+        matchInstalledLanguage(services)
         let isOnline = await loadServerInformation(services)
         // Nothing may touch the game folder while something else might be using it.
         guard await waitUntilIdle(services) else { return }
         do {
             let state = try services.recover()
+            // An interrupted restore may just have been finished.
+            matchInstalledLanguage(services)
             try services.expireBackup()
             hasRecovered = true
             refreshBackup(services)
@@ -252,6 +277,7 @@ struct LauncherLinks: Equatable {
         case .error where center != nil && hasRecovered:
             // Without a finished check, there's no saying that the game is up to date.
             if lastCheck == nil, let services { await check(services) } else { becomeReady() }
+        case .languageFailed: await addLanguage()
         case .missing, .offline, .patchServerSilent, .error: await open()
         default: break
         }
@@ -267,8 +293,8 @@ struct LauncherLinks: Equatable {
             self.config = config
             serversAreDown = false
             worlds = center.worlds
-            links = LauncherLinks(config)
-            async let latest = try? services.news(config)
+            links = LauncherLinks(config, language: settings.gameLanguage)
+            async let latest = try? services.news(config, settings.gameLanguage)
             await readWorlds(services)
             news = await latest ?? news
             selectedWorld = selectedWorld.flatMap { matchWorld($0.id, in: worlds) }
@@ -498,10 +524,12 @@ struct LauncherLinks: Equatable {
         guard phase.isSettled, hasRecovered, hasBackup, let services else { return }
         phase = .restoring
         lastCheck = nil
+        languageChange = nil
         do {
             if case .blocked(let running) = try await services.restore() {
                 phase = .updateFailed("\(Self.name(of: running)) is running. Close it, then try again.")
             } else {
+                matchInstalledLanguage(services)
                 // The old version still needs the update, but the person decides when to try it again.
                 phase = .updateAvailable
             }
@@ -514,12 +542,14 @@ struct LauncherLinks: Equatable {
     private func check(_ services: LauncherServices) async {
         phase = .checking
         lastCheck = nil
+        dropUnfinishedLanguage()
+        if isPatchingOff { languageChange = nil }
         guard let center else { phase = .offline; return }
         guard !isQuitting else { phase = .error(Self.stopped); return }
         guard !isPatchingOff else { becomeReady(); return }
         if settings.askBeforeUpdating {
             do {
-                if try await services.preview(center.patchServer) { phase = .updateAvailable; return }
+                if try await services.preview(center.patchServer, chosenLanguage) { phase = .updateAvailable; return }
             } catch is URLError {
                 phase = .patchServerSilent
                 return
@@ -537,14 +567,22 @@ struct LauncherLinks: Equatable {
         lastCheck = nil
         guard !isQuitting else { phase = .error(Self.stopped); return }
         stoppedUpdate = false
+        dropUnfinishedLanguage()
+        let language = chosenLanguage
         do {
-            let result = try await follow({ try await services.update(center.patchServer, isRepair, $0) }) { (progress: PatchProgress) in
+            let result = try await follow({ try await services.update(center.patchServer, language, isRepair, $0) }) { (progress: PatchProgress) in
                 if progress.filesTotal > 0 || progress.dataPatches > 0 || progress.isStuck { self.phase = .updating(progress) }
             }
             refreshBackup(services)
             switch result {
             case .upToDate, .updated:
+                if let plan = languageChange?.plan, !services.isLanguagePatched(plan) {
+                    // The program files may be in between now, so nothing is played before another check.
+                    phase = .languageFailed(plan.to, Self.notPatched(plan.to))
+                    return
+                }
                 lastCheck = services.now()
+                finishLanguageChange(services)
                 becomeReady()
             case .offline: phase = .patchServerSilent
             case .failed where stoppedUpdate: await update(services, isRepair: isRepair)
@@ -584,8 +622,92 @@ struct LauncherLinks: Equatable {
             warming = Task { await services.warmGameLogic() }
         }
         if refreshingScreens == nil, let config {
-            refreshingScreens = Task { await services.refreshLoadingScreens(config) }
+            let language = settings.gameLanguage
+            refreshingScreens = Task { await services.refreshLoadingScreens(config, language) }
         }
+    }
+
+    // MARK: The game's language
+
+    /// Finds out what changing to it takes, so that the person can be asked. Changes nothing.
+    func planLanguage(_ language: GameLanguage) async throws -> LanguagePlan? {
+        guard canChangeLanguage, language != settings.gameLanguage, let services, let config else { return nil }
+        return try await services.planLanguage(settings.gameLanguage, language, config)
+    }
+
+    func changeLanguage(_ plan: LanguagePlan, keepsOld: Bool) async {
+        guard canChangeLanguage, !isQuitting, plan.from == settings.gameLanguage else { return }
+        log?.note("Change to \(plan.to.name) asked for\(keepsOld ? ", keeping \(plan.from.name)" : "")")
+        languageChange = LanguageChange(plan: plan, keepsOld: keepsOld)
+        await addLanguage()
+    }
+
+    /// The old language stays in use until the new one is complete and the patcher is done with it.
+    private func addLanguage() async {
+        guard let plan = languageChange?.plan, let services, !isQuitting else { return }
+        phase = .downloadingLanguage(plan.to, done: 0, total: plan.downloadSize)
+        do {
+            try await follow({ try await services.installLanguage(plan, $0) }) { (done: Int) in
+                self.phase = .downloadingLanguage(plan.to, done: done, total: plan.downloadSize)
+            }
+        } catch is CancellationError {
+            log?.note("The change to \(plan.to.name) was cancelled")
+            await giveUpLanguage(services)
+            return
+        } catch {
+            phase = .languageFailed(plan.to, Self.message(for: error))
+            return
+        }
+        languageChange?.isInPlace = true
+        // Both may need the backups at the same moment.
+        await refreshingScreens?.value
+        await update(services)
+        await playIfWaiting()
+    }
+
+    /// The patcher must never be asked for a language whose files aren't there.
+    private func dropUnfinishedLanguage() {
+        if languageChange?.isInPlace == false { languageChange = nil }
+    }
+
+    private func giveUpLanguage(_ services: LauncherServices) async {
+        languageChange = nil
+        if lastCheck == nil { await check(services) } else { becomeReady() }
+        await playIfWaiting()
+    }
+
+    func cancelLanguage() async {
+        switch phase {
+        case .downloadingLanguage: cancelQueueing?()
+        case .languageFailed: if let services { await giveUpLanguage(services) }
+        default: break
+        }
+    }
+
+    /// Only now is the new language up to date, so the old one's files can go.
+    private func finishLanguageChange(_ services: LauncherServices) {
+        guard let change = languageChange else { return }
+        languageChange = nil
+        useLanguage(change.plan.to, services)
+        guard !change.keepsOld, !change.plan.leftovers.isEmpty else { return }
+        // Files that stay cost only space.
+        do { try services.removeOldLanguage(change.plan) } catch { log?.note("\(change.plan.from.name) wasn't removed: \(Self.message(for: error))") }
+    }
+
+    /// A restored backup, or a game installed some other way, may not have the language that was used last.
+    private func matchInstalledLanguage(_ services: LauncherServices) {
+        let installed = services.installedLanguages()
+        guard !installed.contains(settings.gameLanguage), let other = installed.first else { return }
+        log?.note("The game has no \(settings.gameLanguage.name) files, so it's in \(other.name)")
+        useLanguage(other, services)
+    }
+
+    private func useLanguage(_ language: GameLanguage, _ services: LauncherServices) {
+        settings.gameLanguage = language
+        refreshingScreens = nil
+        guard let config else { return }
+        links = LauncherLinks(config, language: language)
+        loadingNews = Task { news = (try? await services.news(config, language)) ?? news }
     }
 
     // MARK: Signing in
@@ -787,8 +909,16 @@ struct LauncherLinks: Equatable {
                 phase = .error(Self.unavailable(world))
                 return
             }
+            if settings.playedLanguage != settings.gameLanguage {
+                do { try services.savePreferences(settings.gameLanguage) } catch {
+                    log?.note("The game's settings couldn't be copied: \(error.localizedDescription)")
+                    phase = .error("LOTRO wasn't started, because a copy of your game settings couldn't be saved first.")
+                    return
+                }
+                settings.playedLanguage = settings.gameLanguage
+            }
             let request = LaunchRequest(config: config, authServer: center.authServer, world: world, status: status, session: session,
-                                        subscription: subscription, client: settings.client, resetDisplay: settings.resetDisplayOnce)
+                                        subscription: subscription, language: settings.gameLanguage, client: settings.client, resetDisplay: settings.resetDisplayOnce)
             do {
                 try await follow({ try await services.queue(request, $0) }) { (position: Int) in self.phase = .queued(position: position) }
             } catch is CancellationError {
@@ -872,6 +1002,8 @@ struct LauncherLinks: Equatable {
         for await value in values { each(value) }
         return try await task.value
     }
+
+    static func notPatched(_ language: GameLanguage) -> String { "LOTRO's patcher didn't change the game to \(language.name)." }
 
     private static func unavailable(_ world: World) -> String { "\(world.id) isn't available right now." }
 

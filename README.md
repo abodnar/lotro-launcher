@@ -12,6 +12,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Signs in with Touch ID, or with a password from your password manager
 - Lets you press Play while it checks for updates, and starts the game when the check is done
 - Copies the game before each update, so you can go back
+- Plays in English, German or French
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
 
 This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
@@ -21,7 +22,6 @@ This is a free, unofficial fan project. It isn't connected with or endorsed by S
 - macOS 15 or later
 - CrossOver, with LOTRO installed in a bottle named `LOTRO` (the app asks where to look if it can't find it). It only has to be installed, not open
 - The game on an APFS disk, which is what Macs normally use. The instant backups need it
-- The English version of the game. Other languages aren't supported
 - Xcode 26 or its command line tools (free from Apple), to build the app
 
 ## Install
@@ -42,6 +42,16 @@ Open the app and press **Play**. The launcher closes once the game's window is i
 
 If the world you've chosen is down, such as during maintenance, leave the launcher open. It checks every minute while your Mac is awake, and sends a notification when the world is back. macOS asks you to allow that the first time. To turn it off, use **Tell me when my world is back** in Settings.
 
+## Playing in German or French
+
+Choose **Game language** in Settings. The launcher itself stays in English, but the news follows the game.
+
+The first time, the launcher downloads what's missing: about 4.6 GB for German, or 3.8 GB for French. It needs another 5 GB free while it works. You can cancel and go on later, for up to a week. The game stays in its old language until the new one is ready.
+
+The old language is then removed, unless you choose to keep it. It can take up to a week to get that space back, because the backup still has it. Going back later means downloading it again.
+
+Before the first launch in another language, the launcher saves a copy of your game settings in `~/Library/Application Support/LOTRO Launcher/Saved Game Settings`.
+
 ## Updates and backups
 
 LOTRO's own patcher does the updating, out of sight. The launcher copies the game first, so you can go back if something goes wrong. The copy is instant, and takes up space only as the update changes the game.
@@ -57,7 +67,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Nor has the game been played in German or French from here, though changing the language was tested on copies of the game. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 
