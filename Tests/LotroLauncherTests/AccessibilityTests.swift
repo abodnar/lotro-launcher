@@ -14,6 +14,8 @@ import Testing
     func elements(of view: some View) async throws -> [Element] {
         // SwiftUI makes them only once something like VoiceOver asks the app to.
         _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
+        await TestWindow.waitForTurn()
+        defer { TestWindow.isOpen = false }
         let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 900, height: 540), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: view)

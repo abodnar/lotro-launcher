@@ -139,8 +139,6 @@ private struct SignInView: View {
     @Bindable var model: LauncherModel
     let prompt: LauncherModel.SignInPrompt
     @State private var password = ""
-    @FocusState private var focus: Field?
-    private enum Field { case username, password }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -149,8 +147,8 @@ private struct SignInView: View {
             }
             HStack(spacing: 10) {
                 // The names inside the fields are gone once something is typed.
-                TextField("Username", text: $model.signInName).textContentType(.username).focused($focus, equals: .username).accessibilityLabel("Username")
-                SecureField("Password", text: $password).textContentType(.password).focused($focus, equals: .password).accessibilityLabel("Password")
+                TextField("Username", text: $model.signInName).textContentType(.username).accessibilityLabel("Username")
+                SecureField("Password", text: $password).textContentType(.password).accessibilityLabel("Password")
                 if model.isAddingAccount { Button("Cancel") { model.cancelAdding() }.keyboardShortcut(.cancelAction) }
                 Button(model.signInStartsGame ? "Sign In and Play" : "Sign In") {
                     let typed = password
@@ -167,7 +165,7 @@ private struct SignInView: View {
                 else if prompt.isChecking { Text("Checking for updates…").foregroundStyle(.secondary) }
             }
         }
-        .background { AutoFillLink { focus = model.signInName.isEmpty ? .username : .password } }
+        .background { AutoFillLink(start: model.signInName.isEmpty ? .username : .password) }
     }
 }
 
