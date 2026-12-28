@@ -72,6 +72,7 @@ struct NewsView: View {
                     }
                     .padding(.horizontal, 20)
                 }
+                .accessibilityLabel("News")
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     guard let index = items.firstIndex(where: { $0.id == focused }) else { return .ignored }
                     let next = index + (press.key == .upArrow ? -1 : 1)

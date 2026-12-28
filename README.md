@@ -69,7 +69,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game. What VoiceOver is given to say was tested, but nobody has listened to it yet.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

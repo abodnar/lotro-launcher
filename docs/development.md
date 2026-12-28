@@ -49,7 +49,7 @@ SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 - In a queue, VoiceOver says the first place, then the next one each time about half of the line is gone.
 - Other apps' developers report that VoiceOver ignores announcements from an app that isn't in front. Apple's documentation doesn't say.
 - The news is one Tab stop, and the arrow keys go through it. With a stop at every item, SwiftUI orders them by position, including those scrolled out of view, so Tab went from Play to the middle of the list. Check keyboard changes with SSG's real feed, because a short list doesn't show this.
-- `AccessibilityTests` reads the window the way VoiceOver does, but can't tell how it sounds.
+- `AccessibilityTests` reads the window the way VoiceOver does, but can't tell how it sounds. To record what VoiceOver really says, turn on **Allow VoiceOver to be controlled with AppleScript** in VoiceOver Utility and read `content of last phrase`. Use SSG's real news, because a short made-up list hides problems with the order.
 
 ## How updating behaves
 
