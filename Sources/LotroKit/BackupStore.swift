@@ -291,5 +291,9 @@ public final class BackupLock: Sendable {
         }
     }
 
-    deinit { close(descriptor) }
+    deinit {
+        // Closing isn't enough while a program is being started, which copies this app's open files for a moment.
+        flock(descriptor, LOCK_UN)
+        close(descriptor)
+    }
 }

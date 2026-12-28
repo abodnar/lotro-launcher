@@ -416,4 +416,21 @@ import Testing
         try FileManager.default.removeItem(at: folder)
         try FileManager.default.moveItem(at: copy, to: folder)
     }
+
+    /// A program being started has copies of this app's open files for a moment.
+    @Test func aCopyOfTheLockFileDoesNotKeepItLocked() throws {
+        var lock: BackupLock? = try store.lock()
+        var copy: Int32 = -1
+        for descriptor in Int32(0)..<1024 {
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &path) == 0, String(cString: path).hasSuffix("\(folder.url.lastPathComponent)/Backups/lock") else { continue }
+            copy = dup(descriptor)
+            break
+        }
+        try #require(copy >= 0)
+        defer { close(copy) }
+        withExtendedLifetime(lock) {}
+        lock = nil
+        _ = try store.lock()
+    }
 }
