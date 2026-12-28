@@ -42,6 +42,13 @@ final class Outside: @unchecked Sendable {
     var queueHangs = false
     var isOnline = true
     var available: Set<String> = ["Sting", "Peregrin [RP]"]
+    /// Worlds whose status can't be read, which isn't the same as being down.
+    var unreadable: Set<String> = []
+    /// Runs once a world's status is known, but before it's handed over.
+    var duringStatus: @MainActor () async -> Void = {}
+    var allowsNotifications = true
+    var whileAskingToNotify: @MainActor () async -> Void = {}
+    var duringPause: @Sendable (Duration) async throws -> Void = { _ in await Task.yield() }
     var iniWorld: String?
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     var requests: [LaunchRequest] = []
@@ -80,8 +87,12 @@ struct FakeCredentials: CredentialStore {
             },
             config: { _ in LauncherConfig(["DisablePatch": outside.patchingIsOff ? "true" : "false", "URL.Support": "https://help.standingstonegames.com", "URL.Account": "https://my.example/?l={lang}"]) },
             status: {
+                outside.note("status \($0.id)")
                 outside.whileLoading()
-                return outside.available.contains($0.id) ? status : nil
+                let isUnreadable = outside.unreadable.contains($0.id), isAvailable = outside.available.contains($0.id)
+                await outside.duringStatus()
+                if isUnreadable { throw URLError(.timedOut) }
+                return isAvailable ? status : nil
             },
             news: { _ in outside.news },
             lastPlayedWorld: { outside.iniWorld },
@@ -130,8 +141,14 @@ struct FakeCredentials: CredentialStore {
             },
             warmGameLogic: { outside.note("warm") },
             refreshLoadingScreens: { _ in outside.note("screens") },
+            allowNotifications: {
+                outside.note("ask to notify")
+                await outside.whileAskingToNotify()
+                return outside.allowsNotifications
+            },
+            notify: { title, _ in outside.note("notify \(title)"); return outside.allowsNotifications },
             now: { outside.clock },
-            pause: { _ in await Task.yield() }
+            pause: { try await outside.duringPause($0) }
         )
         return LauncherModel(services: { _ in services }, locate: locate, credentials: FakeCredentials(outside: outside), settings: settings, log: outside.activity, quit: { outside.note("quit") })
     }

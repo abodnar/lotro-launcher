@@ -51,7 +51,30 @@ import Testing
             model.show(.ready)
             try await draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "settings-\(appearance == .aqua ? "light" : "dark").png"))
         }
+        try await drawWorldStatus(in: folder)
         try await drawForReadme(model, in: folder)
+    }
+
+    /// The states of a chosen world that isn't simply online.
+    private func drawWorldStatus(in folder: URL) async throws {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            func draw(_ model: LauncherModel, _ name: String) async throws {
+                try await self.draw(MainView(model: model), appearance, to: folder.appending(path: "world-\(name)-\(appearance == .aqua ? "light" : "dark").png"))
+            }
+            let tests = LauncherModelTests()
+            tests.settings.lastWorld = "Peregrin"
+            tests.outside.available = ["Sting"]
+            let model = await tests.opened()
+            try await draw(model, "down")
+            await model.tellWhenBack(true)
+            try await draw(model, "awaited")
+            await model.tellWhenBack(false)
+            tests.outside.allowsNotifications = false
+            await model.tellWhenBack(true)
+            try await draw(model, "refused")
+            tests.outside.unreadable = ["Peregrin [RP]"]
+            try await draw(await tests.opened(), "unknown")
+        }
     }
 
     /// The README's pictures: the whole window, in front. They never use `BANNER`, because SSG's artwork must stay out of the project.

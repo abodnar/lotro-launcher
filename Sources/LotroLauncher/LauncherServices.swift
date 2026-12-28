@@ -41,6 +41,11 @@ struct LauncherServices: Sendable {
     var warmGameLogic: @Sendable () async -> Void
     var refreshLoadingScreens: @Sendable (LauncherConfig) async -> Void
 
+    /// Asks the person the first time. Returns whether notifications are allowed.
+    var allowNotifications: @Sendable () async -> Bool
+    /// Returns whether macOS took the notification.
+    var notify: @Sendable (_ title: String, _ detail: String) async -> Bool
+
     var now: @Sendable () -> Date
     var pause: @Sendable (Duration) async throws -> Void
 }

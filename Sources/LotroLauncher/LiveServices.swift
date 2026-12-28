@@ -37,7 +37,7 @@ extension LauncherServices {
     static func live(_ install: GameInstall) -> LauncherServices {
         let note: @Sendable (String) -> Void = { ActivityLog.live.note($0) }
         note("Opened: \(versions(install))")
-        let http = NotingHTTP(URLSessionHTTP(), note: note), processes = SystemProcessRunner()
+        let quietHTTP = URLSessionHTTP(), http = NotingHTTP(quietHTTP, note: note), processes = SystemProcessRunner()
         let client = ServerClient(http: http)
         let backups = BackupStore(gameFolder: install.gameFolder, storage: folder.appending(path: "Backups"), note: note)
         let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -50,7 +50,8 @@ extension LauncherServices {
         return LauncherServices(
             datacenter: { try await client.datacenter() },
             config: { try await client.config(at: $0) },
-            status: { try await client.status(of: $0) },
+            // Read again and again, so noting each failure would fill the log.
+            status: { try await ServerClient(http: quietHTTP).status(of: $0) },
             news: { config in
                 guard let address = config["URL.NewsFeed"]?.replacing("{lang}", with: "en"), let url = URL(string: address) else { return [] }
                 return try parseNews(try await http.send(URLRequest(url: secured(url))).0)
@@ -89,6 +90,8 @@ extension LauncherServices {
                 // The images already in the game stay if this fails.
                 _ = try? await LoadingScreens(http: http, gameFolder: install.gameFolder, backups: backups, records: folder.appending(path: "LoadingScreens.json")).refresh(list: list)
             },
+            allowNotifications: { await Notifications.live.allow() },
+            notify: { await Notifications.live.post($0, $1) },
             now: { .now },
             pause: pause
         )

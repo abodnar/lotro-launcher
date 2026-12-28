@@ -27,6 +27,11 @@ import SwiftUI
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Not tied to the window, so closing it can't cut anything short.
         Task { await model.open() }
+        Task { await model.watchWorlds() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await model.refreshWorlds(ifOlderThan: 60) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -62,15 +67,17 @@ import SwiftUI
         NSApp.reply(toApplicationShouldTerminate: quits)
     }
 
-    private func showMainWindow() {
-        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
-
     private func confirmQuitting() -> Bool {
         !ask("LOTRO is still being updated.", "Quitting now can leave the game damaged. The backup made before this update is kept.",
              confirm: "Keep Updating", cancel: "Quit Anyway")
     }
+}
+
+@MainActor func showMainWindow() {
+    let window = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    window?.deminiaturize(nil)
+    window?.makeKeyAndOrderFront(nil)
+    NSApp.activate()
 }
 
 struct LauncherCommands: Commands {

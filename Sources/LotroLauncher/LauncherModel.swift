@@ -103,7 +103,18 @@ struct LauncherLinks: Equatable {
     var offersPlay: Bool { phase == .ready || (acceptsEarly && signInPrompt == nil) }
 
     private(set) var worlds: [World] = []
+    /// Whether each world is up. Worlds that couldn't be read yet aren't in it.
     private(set) var availability: [String: Bool] = [:]
+    /// The world that someone wants to be told about once it's back.
+    private(set) var awaitedWorld: String? {
+        didSet {
+            if let staysAwake { ProcessInfo.processInfo.endActivity(staysAwake) }
+            // Otherwise macOS slows the app down behind other windows, and the news would come late.
+            staysAwake = awaitedWorld.map { _ in ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting for a world") }
+        }
+    }
+    /// Set when someone wanted to be told, but macOS doesn't allow it.
+    private(set) var notificationsAreOff = false
     private(set) var news: [NewsItem] = []
     private(set) var links = LauncherLinks()
     private(set) var savedUsername: String?
@@ -133,6 +144,11 @@ struct LauncherLinks: Equatable {
     /// Whether an interrupted update or restore has been settled. Until then, only `open()` may go near the game folder.
     @ObservationIgnored private var hasRecovered = false
     @ObservationIgnored private var lastCheck: Date?
+    /// The reading of the worlds' status that's going on, if any.
+    @ObservationIgnored private var reading: Task<[String: Bool], Never>?
+    /// When the last reading started, even if it failed.
+    @ObservationIgnored private var lastReading: Date?
+    @ObservationIgnored private var staysAwake: (any NSObjectProtocol)?
     @ObservationIgnored private var stoppedUpdate = false
     /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
     private var signedIn: (username: String, session: Session, date: Date)?
@@ -217,7 +233,7 @@ struct LauncherLinks: Equatable {
             worlds = center.worlds
             links = LauncherLinks(config)
             async let latest = try? services.news(config)
-            availability = await Self.availability(of: center.worlds, status: services.status)
+            await readWorlds(services)
             news = await latest ?? news
             selectedWorld = selectedWorld.flatMap { matchWorld($0.id, in: worlds) }
                 ?? (settings.lastWorld ?? services.lastPlayedWorld()).flatMap { matchWorld($0, in: worlds) }
@@ -226,15 +242,6 @@ struct LauncherLinks: Equatable {
         } catch {
             log?.note("The server information couldn't be loaded: \(Self.message(for: error))")
             return false
-        }
-    }
-
-    private nonisolated static func availability(of worlds: [World], status: @escaping @Sendable (World) async throws -> WorldStatus?) async -> [String: Bool] {
-        await withTaskGroup(of: (String, Bool).self) { group in
-            for world in worlds { group.addTask { (world.id, (try? await status(world)) != nil) } }
-            var found: [String: Bool] = [:]
-            for await (id, isAvailable) in group { found[id] = isAvailable }
-            return found
         }
     }
 
@@ -253,6 +260,91 @@ struct LauncherLinks: Equatable {
             phase = .error(Self.message(for: error))
             return false
         }
+    }
+
+    // MARK: World status
+
+    /// Keeps the worlds' status up to date until its task is cancelled.
+    func watchWorlds() async {
+        while !Task.isCancelled {
+            await refreshWorlds(ifOlderThan: awaitedWorld == nil ? 300 : 60)
+            // There are no services until the game is found.
+            let pause = services?.pause ?? { try await Task.sleep(for: $0) }
+            guard (try? await pause(.seconds(10))) != nil else { return }
+        }
+    }
+
+    /// Changes only what's known about the worlds, and only while nothing else is going on.
+    func refreshWorlds(ifOlderThan age: TimeInterval) async {
+        guard phase.isSettled, !isQuitting, reading == nil, !worlds.isEmpty, let services, let lastReading,
+              services.now().timeIntervalSince(lastReading) >= age else { return }
+        await readWorlds(services)
+    }
+
+    private func readWorlds(_ services: LauncherServices) async {
+        dropReading()
+        lastReading = services.now()
+        let task = Task { [worlds] in await Self.availability(of: worlds, status: services.status) }
+        reading = task
+        let found = await task.value
+        // Something newer may have taken its place.
+        guard reading == task else { return }
+        reading = nil
+        record(found)
+        guard let world = awaitedWorld, found[world] == true, !isQuitting else { return }
+        awaitedWorld = nil
+        let title = "\(world) is back"
+        let isSent = await services.notify(title, "You can play there again.")
+        log?.note(isSent ? "Notification sent: \(title)" : "The notification couldn't be sent: \(title)")
+    }
+
+    private func dropReading() {
+        reading?.cancel()
+        reading = nil
+    }
+
+    /// Worlds that aren't in `found` couldn't be read, so they keep the status they had.
+    private func record(_ found: [String: Bool]) {
+        for world in worlds {
+            guard let isAvailable = found[world.id], isAvailable != availability[world.id] else { continue }
+            if availability[world.id] != nil { log?.note("\(world.id) is \(isAvailable ? "available" : "unavailable")") }
+            availability[world.id] = isAvailable
+        }
+    }
+
+    private nonisolated static func availability(of worlds: [World], status: @escaping @Sendable (World) async throws -> WorldStatus?) async -> [String: Bool] {
+        await withTaskGroup(of: (String, Bool)?.self) { group in
+            for world in worlds {
+                group.addTask {
+                    // No answer isn't the same as an empty one, which means that the world is down.
+                    do { return (world.id, try await status(world) != nil) } catch { return nil }
+                }
+            }
+            var found: [String: Bool] = [:]
+            for await case let (id, isAvailable)? in group { found[id] = isAvailable }
+            return found
+        }
+    }
+
+    /// Turns telling about the chosen world on or off.
+    func tellWhenBack(_ isOn: Bool) async {
+        guard isOn else { return stopWaiting() }
+        guard let world = selectedWorld?.id, availability[world] == false, world != awaitedWorld, !isQuitting, let services else { return }
+        stopWaiting()
+        notificationsAreOff = false
+        awaitedWorld = world
+        log?.note("Waiting for \(world) to come back")
+        // The person may take a while to answer, and change their mind meanwhile.
+        guard await !services.allowNotifications(), awaitedWorld == world else { return }
+        notificationsAreOff = true
+        log?.note("Notifications aren't allowed")
+        stopWaiting()
+    }
+
+    private func stopWaiting() {
+        guard let world = awaitedWorld else { return }
+        awaitedWorld = nil
+        log?.note("Stopped waiting for \(world)")
     }
 
     // MARK: Updating
@@ -577,11 +669,16 @@ struct LauncherLinks: Equatable {
                 if await waitUntilIdle(services) { becomeReady() }
                 return
             }
-            guard let status = try await services.status(world) else {
-                availability[world.id] = false
+            let status = try await services.status(world)
+            // This is newer than what a refresh may still bring.
+            dropReading()
+            record([world.id: status != nil])
+            guard let status else {
                 phase = .error("\(world.id) isn't available right now.")
                 return
             }
+            // Whoever is on the way in doesn't need to be told.
+            if awaitedWorld == world.id { stopWaiting() }
             let request = LaunchRequest(config: config, authServer: center.authServer, world: world, status: status, session: session,
                                         subscription: subscription, client: settings.client, resetDisplay: settings.resetDisplayOnce)
             do {

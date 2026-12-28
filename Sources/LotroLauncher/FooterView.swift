@@ -116,18 +116,28 @@ private struct ReadyView: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("World", selection: $model.selectedWorld) {
-                    ForEach(model.worlds) { world in
-                        Text(isAvailable(world) ? world.id : "\(world.id) (unavailable)").tag(Optional(world))
+                HStack(spacing: 8) {
+                    Picker("World", selection: $model.selectedWorld) {
+                        ForEach(model.worlds) { world in
+                            Text(model.availability[world.id] == false ? "\(world.id) (unavailable)" : world.id).tag(Optional(world))
+                        }
+                    }
+                    .labelsHidden().frame(width: 220).accessibilityLabel("World")
+                    if isAvailable == false {
+                        Toggle(isOn: Binding { isAwaited } set: { isOn in Task { await model.tellWhenBack(isOn) } }) {
+                            Label("Tell Me When It's Back", systemImage: isAwaited ? "bell.fill" : "bell")
+                        }
+                        .toggleStyle(.button).controlSize(.small)
                     }
                 }
-                .labelsHidden().frame(width: 220).accessibilityLabel("World")
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
                         Label(problem.message, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(problem.message)
+                    } else if model.notificationsAreOff, isAvailable == false {
+                        Label("Notifications for LOTRO Launcher are off in System Settings.", systemImage: "bell.slash").foregroundStyle(.secondary).lineLimit(2)
                     } else {
-                        Circle().fill(selectedIsAvailable ? .green : .orange).frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text("\(selectedIsAvailable ? "Online." : "This world is unavailable.") \(model.phase == .checking ? "Checking for updates…" : "Game is up to date.")")
+                        Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+                        Text("\(status) \(model.phase == .checking ? "Checking for updates…" : "Game is up to date.")")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -138,8 +148,26 @@ private struct ReadyView: View {
         }
     }
 
-    private var selectedIsAvailable: Bool { model.selectedWorld.map(isAvailable) ?? false }
-    private func isAvailable(_ world: World) -> Bool { model.availability[world.id] == true }
+    /// `nil` when the servers didn't say.
+    private var isAvailable: Bool? { model.selectedWorld.flatMap { model.availability[$0.id] } }
+    private var isAwaited: Bool { model.awaitedWorld != nil && model.awaitedWorld == model.selectedWorld?.id }
+
+    private var color: Color {
+        switch isAvailable {
+        case true?: .green
+        case false?: .orange
+        case nil: .gray
+        }
+    }
+
+    private var status: String {
+        switch isAvailable {
+        case true?: "Online."
+        case false? where isAwaited: "Waiting for this world."
+        case false?: "This world is unavailable."
+        case nil: "This world couldn't be checked."
+        }
+    }
 }
 
 private struct SignInView: View {
