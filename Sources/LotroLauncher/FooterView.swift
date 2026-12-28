@@ -86,6 +86,8 @@ private extension View {
 
 private struct ReadyView: View {
     @Bindable var model: LauncherModel
+    /// The keyboard starts here. Otherwise all the news would come first.
+    @FocusState private var isPlayFocused: Bool
 
     var body: some View {
         HStack {
@@ -108,7 +110,9 @@ private struct ReadyView: View {
             Spacer()
             Button { Task { await model.play() } } label: { Text("Play").font(.title3.weight(.medium)).padding(.horizontal, 22).padding(.vertical, 3) }
                 .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                .focused($isPlayFocused)
         }
+        .onAppear { isPlayFocused = true }
     }
 
     /// `nil` when the servers didn't say.
@@ -146,7 +150,7 @@ private struct SignInView: View {
                 // The names inside the fields are gone once something is typed.
                 TextField("Username", text: $model.signInName).textContentType(.username).focused($focus, equals: .username).accessibilityLabel("Username")
                 SecureField("Password", text: $password).textContentType(.password).focused($focus, equals: .password).accessibilityLabel("Password")
-                Button("Sign In") {
+                Button(model.signInStartsGame ? "Sign In and Play" : "Sign In") {
                     let typed = password
                     password = ""
                     Task { await model.signIn(username: model.signInName, password: typed, remember: model.remembersPassword) }

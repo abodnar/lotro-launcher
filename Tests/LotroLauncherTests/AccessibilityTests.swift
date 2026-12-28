@@ -37,6 +37,22 @@ import Testing
         #expect(fields.map(\.label) == ["Username", "Password"])
     }
 
+    @Test(arguments: [true, false]) func theSignInButtonSaysWhenItStartsTheGame(starts: Bool) async throws {
+        tests.settings.lastWorld = "Peregrin"
+        tests.settings.playsAfterSignIn = starts
+        let model = await tests.opened()
+        model.show(.needsSignIn(message: nil))
+        let buttons = try await elements(of: FooterView(model: model)).filter { $0.role == "AXButton" }.map(\.label)
+        #expect(buttons == [starts ? "Sign In and Play" : "Sign In"])
+    }
+
+    /// The whole text would be read before anything else could be.
+    @Test func newsIsReadAsATitleAndADate() async throws {
+        let item = NewsItem(id: "1", title: "Fireworks", link: URL(string: "https://www.lotro.com")!, date: Date(timeIntervalSince1970: 1_800_000_000), summary: "Bring a blanket.")
+        let found = try await elements(of: NewsView(items: [item])).filter { $0.role == "AXButton" && !$0.label.isEmpty }.map(\.label)
+        #expect(found == ["Fireworks, \(item.date.formatted(.dateTime.month(.wide).day()))"])
+    }
+
     @Test func theWorldMenuSaysItsNameOnce() async throws {
         let found = try await elements(of: FooterView(model: await tests.opened()))
         #expect(found.filter { $0.role == "AXPopUpButton" }.map(\.label) == ["World"])

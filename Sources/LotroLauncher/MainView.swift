@@ -6,7 +6,7 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            BannerView(source: model.links.banner, target: model.links.bannerTarget).frame(width: 304)
+            BannerView(source: model.links.banner, target: model.links.bannerTarget).frame(width: 304).focusSection()
             VStack(spacing: 0) {
                 HStack {
                     Text("News").font(.title3.bold()).accessibilityAddTraits(.isHeader)
@@ -31,6 +31,7 @@ struct MainView: View {
                     .background(Color(nsColor: .windowBackgroundColor))
             }
             .background(Color(nsColor: .textBackgroundColor))
+            .focusSection()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
@@ -52,6 +53,7 @@ struct NewsView: View {
                     ForEach(items) { item in
                         Button { openURL(item.link) } label: { row(item) }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("\(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))")
                             .accessibilityHint("Opens in your browser")
                         if item.id != items.last?.id { Divider() }
                     }

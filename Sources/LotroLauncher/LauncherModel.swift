@@ -108,6 +108,11 @@ struct LauncherLinks: Equatable {
         guard acceptsEarly, earlyProblem?.needsPassword ?? !isAccountKnown else { return nil }
         return SignInPrompt(message: earlyProblem?.message, isChecking: true)
     }
+    /// Signing in is the go-ahead to play, unless there's still a world to choose.
+    var signInStartsGame: Bool {
+        guard settings.playsAfterSignIn, let last = settings.lastWorld ?? services?.lastPlayedWorld() else { return false }
+        return matchWorld(last, in: worlds) == selectedWorld
+    }
     var offersPlay: Bool { phase == .ready || (acceptsEarly && signInPrompt == nil) }
 
     private(set) var worlds: [World] = []
@@ -745,9 +750,7 @@ struct LauncherLinks: Equatable {
             try? credentials.save(Credentials(username: username, password: password))
             savedUsername = credentials.savedUsername()
         }
-        // Signing in is the go-ahead, unless there's still a world to choose.
-        let last = settings.playsAfterSignIn ? settings.lastWorld ?? services.lastPlayedWorld() : nil
-        let plays = last.map { matchWorld($0, in: worlds) == selectedWorld } ?? false
+        let plays = signInStartsGame
         if prompt.isChecking {
             await finishEarly(plays: plays)
         } else {
