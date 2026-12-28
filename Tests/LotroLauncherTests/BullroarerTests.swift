@@ -554,6 +554,31 @@ final class TestServer: @unchecked Sendable {
         #expect(item.title == "Bullroarer (checking…)" && !item.isEnabled)
     }
 
+    /// It can't be chosen until the normal game is checked, even if its server has already answered.
+    @Test func theMenuSaysWhyItCannotBeChosenYet() async throws {
+        let model = await opened()
+        model.show(.checking)
+        let item = try #require(try await worldMenu(model).last)
+        #expect(item.title == "Bullroarer (checking…)" && !item.isEnabled)
+        #expect(try await hasSpinner(model))
+        model.show(.ready)
+        #expect(try await worldMenu(model).last?.title == "Bullroarer")
+        #expect(try await !hasSpinner(model))
+    }
+
+    func hasSpinner(_ model: LauncherModel) async throws -> Bool {
+        await TestWindow.waitForTurn()
+        defer { TestWindow.isOpen = false }
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 600, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: FooterView(model: model))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(150))
+        func find(_ view: NSView) -> Bool { view is NSProgressIndicator || view.subviews.contains(where: find) }
+        return window.contentView.map(find) ?? false
+    }
+
     @Test func itStandsApartAtTheEndOfTheWorldMenu() async throws {
         let model = await opened()
         let items = try await worldMenu(model)

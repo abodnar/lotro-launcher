@@ -135,14 +135,18 @@ private struct ReadyView: View {
                 Picker("World", selection: Binding { model.chosenWorld } set: { choose($0) }) {
                     ForEach(model.worlds) { name($0.id, isUp: model.availability[$0.id] != false) }
                     Divider()
-                    name(BullroarerWatch.name, isUp: model.bullroarer.isUp).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
+                    name(BullroarerWatch.name, isUp: isBullroarerUp).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
                 }
                 .labelsHidden().frame(width: 220)
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
                         Label(problem.message.shown, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).helpTag(problem.message)
                     } else {
-                        Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+                        if model.phase == .checking {
+                            ProgressView().controlSize(.mini).accessibilityHidden(true)
+                        } else {
+                            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+                        }
                         Text(status.shown).foregroundStyle(.secondary)
                     }
                 }
@@ -155,7 +159,12 @@ private struct ReadyView: View {
         .onAppear { isPlayFocused = true }
     }
 
-    /// `nil` is for a world that hasn't been asked yet.
+    /// It can't be chosen before the normal game is checked, so until then it counts as being checked as well.
+    private var isBullroarerUp: Bool? {
+        model.phase == .checking && !model.isBullroarer && model.bullroarer.isUp == true ? nil : model.bullroarer.isUp
+    }
+
+    /// `nil` is for a world that's still being checked.
     private func name(_ world: String, isUp: Bool?) -> some View {
         let text = switch isUp {
         case true?: world
