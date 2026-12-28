@@ -11,7 +11,9 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 
 - Signs in with Touch ID, or with a password from your password manager
 - Lets you press Play while it checks for updates, and starts the game when the check is done
+- Remembers more than one account
 - Copies the game before each update, so you can go back
+- Checks the game's files, and downloads new ones if some are damaged or missing
 - Plays in English, German or French
 - Speaks English, German or French itself, whichever your Mac uses. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
@@ -85,7 +87,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Nobody has signed in to Bullroarer or played there with this launcher yet. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 
