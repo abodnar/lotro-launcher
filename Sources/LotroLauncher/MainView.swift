@@ -12,13 +12,11 @@ struct MainView: View {
                     Text("News").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if let name = model.accountName {
-                        Menu(name) {
-                            Button("Sign Out") { model.signOut() }.disabled(!model.phase.isSettled)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                        .accessibilityLabel("Account: \(name)")
+                        Menu(name) { AccountMenu(model: model) }
+                            .menuStyle(.borderlessButton)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .accessibilityLabel("Account: \(name)")
                     }
                 }
                 .padding(.horizontal, 20).frame(height: 48)
@@ -37,6 +35,40 @@ struct MainView: View {
         .ignoresSafeArea()
         // The hidden title bar adds its own 28 points to the window.
         .frame(width: 900, height: 512)
+    }
+}
+
+struct AccountMenu: View {
+    let model: LauncherModel
+
+    var body: some View {
+        Group {
+            if model.isOneOfSeveral {
+                ForEach(model.accounts) { account in
+                    Toggle(account.username, isOn: Binding { model.isCurrent(account) } set: { _ in model.switchAccount(to: account) })
+                }
+                Divider()
+            }
+            Button("Add Account…") { model.addAccount() }.disabled(!model.canAddAccount)
+            SignOutButton(model: model)
+        }
+        .disabled(!model.phase.isSettled)
+    }
+}
+
+/// Says whom it's for once there's more than one account.
+struct SignOutButton: View {
+    let model: LauncherModel
+
+    var body: some View {
+        Group {
+            if model.isOneOfSeveral, let name = model.accountName {
+                Button("Sign Out of “\(name)”") { model.signOut() }
+            } else {
+                Button("Sign Out") { model.signOut() }
+            }
+        }
+        .disabled(model.accountName == nil || !model.phase.isSettled)
     }
 }
 

@@ -94,7 +94,7 @@ struct LauncherCommands: Commands {
             Button("Restore Backup…") { restoreBackup(model) }.disabled(!model.hasBackup || !model.phase.isSettled)
             Button("Open Official Launcher") { Task { await model.openOfficialLauncher() } }.disabled(!model.phase.isSettled)
             Divider()
-            Button("Sign Out") { model.signOut() }.disabled(model.accountName == nil || !model.phase.isSettled)
+            SignOutButton(model: model)
         }
         CommandGroup(replacing: .help) {
             link("LOTRO Community", model.links.community)

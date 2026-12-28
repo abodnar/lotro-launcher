@@ -34,8 +34,16 @@ final class Outside: @unchecked Sendable {
     var leftover: @MainActor () async throws -> Bool = { false }
     var pendingPreview = false
     var backup = BackupStore.State()
-    var saved: Credentials? = Credentials(username: "me", password: "pw")
+    /// The saved passwords.
+    var logins = [Credentials(username: "me", password: "pw")]
+    /// For tests with one account.
+    var saved: Credentials? {
+        get { logins.first }
+        set { logins = newValue.map { [$0] } ?? [] }
+    }
+    var savingFails = false
     var unlockError: CredentialError?
+    var duringUnlock: @MainActor () async -> Void = {}
     var loginError: LoginError?
     var ticket = "T"
     var activity: ActivityLog?
@@ -77,14 +85,24 @@ final class Outside: @unchecked Sendable {
 
 struct FakeCredentials: CredentialStore {
     let outside: Outside
-    func savedUsername() -> String? { outside.saved?.username }
-    func save(_ credentials: Credentials) throws { outside.note("save"); outside.saved = credentials }
-    func unlock(reason: String) async throws -> Credentials {
-        outside.note("unlock")
-        if let error = outside.unlockError { throw error }
-        return outside.saved!
+    private func account(_ credentials: Credentials) -> SavedAccount { SavedAccount(id: "id \(credentials.username.lowercased())", username: credentials.username) }
+    func accounts() -> [SavedAccount] { outside.logins.map(account).sorted { $0.username < $1.username } }
+    func save(_ credentials: Credentials) throws -> SavedAccount {
+        outside.note("save")
+        if outside.savingFails { throw CredentialError.unusable }
+        outside.logins.removeAll { account($0).isNamed(credentials.username) }
+        outside.logins.append(credentials)
+        return account(credentials)
     }
-    func delete() throws { outside.note("delete"); outside.saved = nil }
+    func unlock(_ account: SavedAccount, reason: String) async throws -> Credentials {
+        outside.note("unlock")
+        let saved = outside.logins.first { account.isNamed($0.username) }!
+        await outside.duringUnlock()
+        if let error = outside.unlockError { throw error }
+        return saved
+    }
+    func delete(_ account: SavedAccount) throws { outside.note("delete"); outside.logins.removeAll { account.isNamed($0.username) } }
+    func deleteAll() throws { outside.note("delete all"); outside.logins = [] }
 }
 
 @MainActor @Suite struct LauncherModelTests {
@@ -580,7 +598,7 @@ struct FakeCredentials: CredentialStore {
         await model.play()
         #expect(outside.events.filter { ["unlock", "login me pw", "start", "quit"].contains($0) } == ["unlock", "login me pw", "start", "quit"])
         #expect(model.phase == .playing)
-        #expect(settings.lastWorld == "Sting")
+        #expect(settings[settings.accountID].world == "Sting")
         #expect(outside.requests.first?.subscription.id == "S1")
     }
 

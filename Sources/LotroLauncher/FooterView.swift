@@ -8,7 +8,8 @@ struct FooterView: View {
     var body: some View {
         // These two stay as they are when the check ends, so nothing being typed or chosen is lost.
         if let prompt = model.signInPrompt {
-            SignInView(model: model, prompt: prompt)
+            // For another account it's a new form, with nothing in it and the cursor placed again.
+            SignInView(model: model, prompt: prompt).id(model.isAddingAccount)
         } else if model.offersPlay {
             ReadyView(model: model)
         } else {
@@ -150,6 +151,7 @@ private struct SignInView: View {
                 // The names inside the fields are gone once something is typed.
                 TextField("Username", text: $model.signInName).textContentType(.username).focused($focus, equals: .username).accessibilityLabel("Username")
                 SecureField("Password", text: $password).textContentType(.password).focused($focus, equals: .password).accessibilityLabel("Password")
+                if model.isAddingAccount { Button("Cancel") { model.cancelAdding() }.keyboardShortcut(.cancelAction) }
                 Button(model.signInStartsGame ? "Sign In and Play" : "Sign In") {
                     let typed = password
                     password = ""

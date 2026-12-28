@@ -58,9 +58,34 @@ import Testing
             model.show(.ready)
             try await draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "settings-\(appearance == .aqua ? "light" : "dark").png"))
         }
+        try await drawAccounts(in: folder)
         try await drawLanguageQuestion(in: folder)
         try await drawWorldStatus(in: folder)
         if BannerView.sample != nil { try await drawForReadme(model, in: folder) }
+    }
+
+    /// Adding an account, and what changes with two. Open menus can't be drawn.
+    private func drawAccounts(in folder: URL) async throws {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let tests = LauncherModelTests(), suffix = appearance == .aqua ? "light" : "dark"
+            tests.outside.logins = [Credentials(username: "ringbearer", password: "1"), Credentials(username: "samwise", password: "2")]
+            let model = await tests.opened()
+            func draw(_ name: String) async throws { try await self.draw(MainView(model: model), appearance, to: folder.appending(path: "account-\(name)-\(suffix).png")) }
+            try await draw("first")
+            model.addAccount()
+            try await draw("adding")
+            tests.outside.loginError = .rejected(message: "The username or password is incorrect.")
+            await model.signIn(username: "someone", password: "x", remember: true)
+            try await draw("adding-rejected")
+            // The widest the buttons get.
+            tests.settings[model.accounts[0].id].world = model.selectedWorld?.id
+            model.signInName = "ringbearer"
+            try await draw("adding-saved")
+            model.cancelAdding()
+            model.switchAccount(to: model.accounts[1])
+            try await draw("second")
+            try await self.draw(SettingsView(model: model, settings: model.settings), appearance, to: folder.appending(path: "account-settings-\(suffix).png"))
+        }
     }
 
     private func drawLanguageQuestion(in folder: URL) async throws {

@@ -327,11 +327,12 @@ do {
         // The first run saves a made-up password; the second, after a rebuild, unlocks the same one and cleans up.
         let folder = URL.applicationSupportDirectory.appending(path: "LOTRO Launcher Touch ID Test")
         let store = EnclaveCredentialStore(folder: folder), made = Credentials(username: "example", password: "made-up password")
-        let isFirstRun = store.savedUsername() == nil
-        if isFirstRun { try store.save(made); print("Saved a made-up password.") }
-        let same = try await store.unlock(reason: "unlock a made-up password") == made
+        let earlier = store.accounts().first
+        let account = try earlier ?? store.save(made)
+        if earlier == nil { print("Saved a made-up password.") }
+        let same = try await store.unlock(account, reason: "unlock a made-up password") == made
         print(same ? "Unlocked: it matches." : "Unlocked, but it doesn't match.")
-        if !isFirstRun { try FileManager.default.removeItem(at: folder); print("Cleaned up.") }
+        if earlier != nil { try FileManager.default.removeItem(at: folder); print("Cleaned up.") }
     case "patch-clone": try await patchClone(server: CommandLine.arguments.dropFirst(2).first)
     case "language-clone":
         guard let language = CommandLine.arguments.dropFirst(2).first.flatMap(GameLanguage.init(rawValue:)), language != .english, let cache = CommandLine.arguments.dropFirst(3).first else {

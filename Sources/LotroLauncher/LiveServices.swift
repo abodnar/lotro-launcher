@@ -32,7 +32,7 @@ func saveDiagnosticReport(to file: URL, install: GameInstall?) throws {
 }
 
 extension EnclaveCredentialStore {
-    static let live = EnclaveCredentialStore(folder: folder.appending(path: "Account"))
+    static let live = EnclaveCredentialStore(folder: folder)
 }
 
 extension LauncherServices {

@@ -11,7 +11,7 @@ struct SettingsView: View {
             Section {
                 Toggle(isOn: Binding { settings.useTouchID } set: { model.setUseTouchID($0) }) {
                     Text("Sign in with Touch ID")
-                    Text("Turning this off deletes the saved password.")
+                    if model.accounts.count > 1 { Text("Turning this off deletes all saved passwords.") } else { Text("Turning this off deletes the saved password.") }
                 }
             }
             Section {

@@ -2,6 +2,11 @@ import Foundation
 import LotroKit
 import Observation
 
+/// What an account was last played with.
+struct AccountChoices: Equatable {
+    var world, subscription: String?
+}
+
 /// The person's choices, kept in user defaults.
 @MainActor @Observable final class LauncherSettings {
     var useTouchID: Bool { didSet { store.set(useTouchID, forKey: "useTouchID") } }
@@ -16,12 +21,17 @@ import Observation
     var gameLanguage: GameLanguage { didSet { store.set(gameLanguage.rawValue, forKey: "gameLanguage") } }
     /// The language that the game was last played in from here.
     var playedLanguage: GameLanguage { didSet { store.set(playedLanguage.rawValue, forKey: "playedLanguage") } }
+    /// This one and the subscription are for whoever isn't saved. Saved accounts have their own.
     var lastWorld: String? { didSet { store.set(lastWorld, forKey: "lastWorld") } }
     /// Fills in the sign-in form, so that only the password is needed after signing out.
     var lastUsername: String? { didSet { store.set(lastUsername, forKey: "lastUsername") } }
     var subscriptionID: String? { didSet { store.set(subscriptionID, forKey: "subscriptionID") } }
     var crossOverPath: String? { didSet { store.set(crossOverPath, forKey: "crossOverPath") } }
     var bottlesPath: String? { didSet { store.set(bottlesPath, forKey: "bottlesPath") } }
+
+    /// The saved account that was chosen last.
+    var accountID: String? { didSet { store.set(accountID, forKey: "account") } }
+    private var accountChoices: [String: [String: String]] { didSet { store.set(accountChoices, forKey: "accountChoices") } }
 
     @ObservationIgnored private let store: UserDefaults
 
@@ -43,5 +53,22 @@ import Observation
         subscriptionID = store.string(forKey: "subscriptionID")
         crossOverPath = store.string(forKey: "crossOverPath")
         bottlesPath = store.string(forKey: "bottlesPath")
+        accountID = store.string(forKey: "account")
+        accountChoices = store.dictionary(forKey: "accountChoices") as? [String: [String: String]] ?? [:]
     }
+
+    /// By a saved account's ID, or `nil` for whoever isn't saved.
+    subscript(account: String?) -> AccountChoices {
+        get {
+            guard let account else { return AccountChoices(world: lastWorld, subscription: subscriptionID) }
+            return AccountChoices(world: accountChoices[account]?["world"], subscription: accountChoices[account]?["subscription"])
+        }
+        set {
+            guard let account else { return (lastWorld, subscriptionID) = (newValue.world, newValue.subscription) }
+            let choices = ["world": newValue.world, "subscription": newValue.subscription].compactMapValues(\.self)
+            accountChoices[account] = choices.isEmpty ? nil : choices
+        }
+    }
+
+    func forgetSavedAccounts() { (accountID, accountChoices) = (nil, [:]) }
 }

@@ -66,6 +66,8 @@
 "News" = "Actualités";
 "No news to show" = "Aucune actualité";
 "Account: %@" = "Compte : %@";
+"Add Account…" = "Ajouter un compte…";
+"Sign Out of “%@”" = "Se déconnecter de « %@ »";
 "LOTRO promotion" = "Promotion LOTRO";
 "Opens in your browser" = "S’ouvre dans votre navigateur";
 
@@ -103,6 +105,7 @@
 /* Settings */
 "Sign in with Touch ID" = "Se connecter avec Touch ID";
 "Turning this off deletes the saved password." = "Si vous désactivez cette option, le mot de passe enregistré est supprimé.";
+"Turning this off deletes all saved passwords." = "Si vous désactivez cette option, tous les mots de passe enregistrés sont supprimés.";
 "Log in to the last world after signing in" = "Entrer dans le dernier monde après la connexion";
 "Tell me when my world is back" = "Me prévenir quand mon monde est de nouveau en ligne";
 "Ask before installing updates" = "Demander avant d’installer les mises à jour";

@@ -69,10 +69,20 @@ SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 - If a restored backup doesn't have the current language, the app uses one that it does have.
 - Only files that the old language's list has and the new one's doesn't are removed.
 
+## How accounts are saved
+
+- Each account has a folder in `Accounts`, named with a random ID, with its own Secure Enclave key, the encrypted password and the username. The user defaults have the last world and subscription of each, by that ID, and the account chosen last.
+- A folder is written under a name that starts with a dot, then renamed. Replacing a password swaps the two folders in one step, so the ID stays. Folders that still start with a dot are left over, and are deleted the next time the accounts are read.
+- Until December 2026 there was only one account, in `Account`. It's renamed into `Accounts` the first time the app opens, which needs no fingerprint. If that fails, it's used where it is. If an older version was used again afterwards, the login that was saved last counts.
+- Usernames are compared without regard to capital letters.
+- `lastWorld` and `subscriptionID` in the user defaults are for whoever signs in without being saved. Beside saved accounts, that person's place in the menu lasts only until the game has started, because the ticket is used up then.
+- The tests use real Secure Enclave keys that don't ask for a fingerprint. They run one after another, because many requests at once can hang.
+
 ## Files
 
 Everything is in `~/Library/Application Support/LOTRO Launcher`.
 
+- `Accounts` has the saved logins. Nothing in it can be used on another Mac.
 - `Backups` is excluded from Time Machine. Its `state.json` records which copy is good, so don't delete it.
 - `Language Files` exists only while a language is being added.
 - `Saved Game Settings` has copies of the game's `UserPreferences.ini`, each from before the first launch in another language. They name the account, so the diagnostic report leaves them out.

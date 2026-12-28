@@ -100,18 +100,27 @@ struct LauncherLinks: Equatable {
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
     private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
     private var acceptsEarly: Bool { phase == .checking && early == .idle && selectedWorld != nil }
-    private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && savedUsername != nil) }
+    private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && account != nil) }
 
     /// Set while the sign-in fields should show, including during a check.
     var signInPrompt: SignInPrompt? {
         if case .needsSignIn(let message) = phase { return SignInPrompt(message: message, isChecking: false) }
-        guard acceptsEarly, earlyProblem?.needsPassword ?? !isAccountKnown else { return nil }
+        guard acceptsEarly, isAddingAccount || earlyProblem?.needsPassword ?? !isAccountKnown else { return nil }
         return SignInPrompt(message: earlyProblem?.message, isChecking: true)
     }
-    /// Signing in is the go-ahead to play, unless there's still a world to choose.
-    var signInStartsGame: Bool {
-        guard settings.playsAfterSignIn, let last = settings.lastWorld ?? services?.lastPlayedWorld() else { return false }
-        return matchWorld(last, in: worlds) == selectedWorld
+    /// Whether signing in with what's typed now goes on to play.
+    var signInStartsGame: Bool { startsGame(signingInAs: signInName, remember: remembersPassword) }
+    /// Signing in is the go-ahead, unless there's still a world to choose.
+    private func startsGame(signingInAs name: String, remember: Bool) -> Bool {
+        guard settings.playsAfterSignIn else { return false }
+        let known = accounts.first { $0.isNamed(name) }
+        // Beside others, where the game was last played says nothing about a new account.
+        let isAlone = accounts.allSatisfy { $0.isNamed(name) }
+        let isAdded = known == nil && !isAlone && remember && settings.useTouchID
+        let own = isAdded ? nil : settings[known?.id].world
+        guard let last = own ?? (isAlone ? services?.lastPlayedWorld() : nil), let world = matchWorld(last, in: worlds) else { return false }
+        // Another account's own world is chosen for it.
+        return world == selectedWorld || (!isAlone && known?.id != player)
     }
     var offersPlay: Bool { phase == .ready || (acceptsEarly && signInPrompt == nil) }
 
@@ -145,10 +154,32 @@ struct LauncherLinks: Equatable {
     }
     private(set) var news: [NewsItem] = []
     private(set) var links = LauncherLinks()
-    private(set) var savedUsername: String?
     private(set) var hasBackup = false
+
+    /// Everyone whose password is saved, and the one that's used unless someone else signed in.
+    private(set) var accounts: [SavedAccount] = []
+    private var account: SavedAccount?
+    var savedUsername: String? { account?.username }
+    /// Someone who signed in without being saved. Kept while the game runs, although the ticket is used up by then.
+    private var guest: String?
     /// Whoever is signed in now, or would be on pressing Play.
-    var accountName: String? { signedIn?.username ?? savedUsername }
+    var accountName: String? { guest ?? savedUsername }
+    /// Whether it has to be said which account something is about.
+    var isOneOfSeveral: Bool { accounts.count > 1 || (guest != nil && account != nil) }
+    func isCurrent(_ account: SavedAccount) -> Bool { guest == nil && account == self.account }
+    /// Whose world and subscription are used.
+    private var player: String? { guest == nil ? account?.id : nil }
+
+    /// What to go back to if no account is added after all.
+    private var beforeAdding: (phase: Phase, name: String, remembers: Bool)?
+    var isAddingAccount: Bool { beforeAdding != nil }
+    var canAddAccount: Bool {
+        switch phase {
+        case .ready, .needsSignIn: !isAddingAccount
+        default: false
+        }
+    }
+
     var selectedWorld: World? {
         didSet {
             if let oldValue, oldValue.id != selectedWorld?.id { awaitedWorld = nil }
@@ -209,7 +240,7 @@ struct LauncherLinks: Equatable {
     @ObservationIgnored private var staysAwake: (any NSObjectProtocol)?
     @ObservationIgnored private var stoppedUpdate = false
     /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
-    private var signedIn: (username: String, session: Session, date: Date)?
+    private var signedIn: (session: Session, date: Date)?
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
 
     private static let checkLifetime: TimeInterval = 3600
@@ -257,10 +288,7 @@ struct LauncherLinks: Equatable {
             return
         }
         self.services = services
-        savedUsername = credentials.savedUsername()
-        if let savedUsername { settings.lastUsername = savedUsername }
-        if signInName.isEmpty { signInName = settings.lastUsername ?? "" }
-        log?.hide([signInName])
+        loadAccounts()
         matchInstalledLanguage(services)
         let isOnline = await loadServerInformation(services)
         // Nothing may touch the game folder while something else might be using it.
@@ -317,7 +345,7 @@ struct LauncherLinks: Equatable {
             await readWorlds(services)
             news = await latest ?? news
             selectedWorld = selectedWorld.flatMap { matchWorld($0.id, in: worlds) }
-                ?? (settings.lastWorld ?? services.lastPlayedWorld()).flatMap { matchWorld($0, in: worlds) }
+                ?? (settings[player].world ?? services.lastPlayedWorld()).flatMap { matchWorld($0, in: worlds) }
                 ?? worlds.first { availability[$0.id] == true } ?? worlds.first
             return true
         } catch {
@@ -627,6 +655,8 @@ struct LauncherLinks: Equatable {
     }
 
     private func becomeReady() {
+        // A guest's ticket is used up, so the saved account is next.
+        if guest != nil, signedIn == nil, !isAddingAccount { if let account { use(account) } else { guest = nil } }
         guard let services, (try? services.backupState())?.activity == .idle else { phase = .updateFailed(Self.interrupted); return }
         if early == .signingIn {
             // Whoever is signing in goes on from here.
@@ -635,7 +665,7 @@ struct LauncherLinks: Equatable {
             earlyProblem = nil
             phase = problem.needsPassword ? .needsSignIn(message: problem.message) : .error(problem.message)
         } else {
-            phase = isAccountKnown ? .ready : .needsSignIn(message: nil)
+            phase = isAccountKnown && !isAddingAccount ? .ready : .needsSignIn(message: nil)
         }
         if warming == nil, settings.preCache {
             warming = Task { await services.warmGameLogic() }
@@ -738,19 +768,24 @@ struct LauncherLinks: Equatable {
         earlyProblem = nil
         if prompt.isChecking { early = .signingIn } else { phase = .signingIn }
         do {
-            signedIn = (username, try await login(services, center, username, password), services.now())
+            signedIn = (try await login(services, center, username, password), services.now())
         } catch {
             let message = Self.message(for: error)
             if prompt.isChecking { endEarly(problem: (message, true)) } else { phase = .needsSignIn(message: message) }
             return
         }
+        let plays = startsGame(signingInAs: username, remember: remember), before = player
+        beforeAdding = nil
         settings.lastUsername = remember ? username : nil
-        if remember, settings.useTouchID {
-            // Failing to save only means typing the password again next time.
-            try? credentials.save(Credentials(username: username, password: password))
-            savedUsername = credentials.savedUsername()
+        // Failing to save only means typing the password again next time.
+        if remember, settings.useTouchID, let saved = try? credentials.save(Credentials(username: username, password: password)) {
+            accounts = credentials.accounts()
+            makeCurrent(saved)
+        } else if let saved = accounts.first(where: { $0.isNamed(username) }) {
+            makeCurrent(saved)
         }
-        let plays = signInStartsGame
+        guest = account?.isNamed(username) == true ? nil : username
+        if player != before, let own = settings[player].world, accounts.contains(where: { !$0.isNamed(username) }) { selectWorld(own) }
         if prompt.isChecking {
             await finishEarly(plays: plays)
         } else {
@@ -826,10 +861,18 @@ struct LauncherLinks: Equatable {
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
         if let signedIn, services.now().timeIntervalSince(signedIn.date) > Self.checkLifetime { self.signedIn = nil }
         guard signedIn == nil else { return .signedIn }
-        guard savedUsername != nil else { return .needsPassword(nil) }
+        guard guest == nil, let account else {
+            // Nobody else is signed in instead without being asked, but can be.
+            if account != nil { beforeAdding = (.ready, signInName, remembersPassword) }
+            return .needsPassword(nil)
+        }
         do {
-            let saved = try await credentials.unlock(reason: Self.unlockReason.shown)
-            signedIn = (saved.username, try await login(services, center, saved.username, saved.password), services.now())
+            let saved = try await credentials.unlock(account, reason: Self.unlockReason.shown)
+            // The check may have ended in the meantime, and another account been chosen.
+            guard isCurrent(account) else { return .cancelled }
+            let session = try await login(services, center, saved.username, saved.password)
+            guard isCurrent(account) else { return .cancelled }
+            signedIn = (session, services.now())
             return .signedIn
         } catch CredentialError.cancelled {
             return .cancelled
@@ -842,11 +885,21 @@ struct LauncherLinks: Equatable {
         }
     }
 
+    /// Forgets the current account. With others saved, the next one takes its place.
     func signOut() {
         guard phase.isSettled else { return }
-        try? credentials.delete()
-        savedUsername = nil
-        signedIn = nil
+        if guest != nil, let account {
+            settings.subscriptionID = nil
+            return use(account)
+        }
+        if let account, let index = accounts.firstIndex(of: account), accounts.count > 1 {
+            try? credentials.delete(account)
+            accounts.remove(at: index)
+            settings[account.id] = .init()
+            return use(accounts[index % accounts.count])
+        }
+        forgetSavedAccounts()
+        (guest, signedIn, beforeAdding) = (nil, nil, nil)
         signInName = settings.lastUsername ?? ""
         settings.subscriptionID = nil
         if case .ready = phase { phase = .needsSignIn(message: nil) }
@@ -855,9 +908,90 @@ struct LauncherLinks: Equatable {
     func setUseTouchID(_ isOn: Bool) {
         settings.useTouchID = isOn
         guard !isOn else { return }
-        try? credentials.delete()
-        savedUsername = nil
-        if phase == .ready, signedIn == nil { phase = .needsSignIn(message: nil) }
+        let name = accountName
+        forgetSavedAccounts()
+        // Whoever is signed in stays, but isn't saved anymore.
+        guard signedIn == nil else { return guest = name }
+        if isAddingAccount {
+            beforeAdding = nil
+            if signInName.isEmpty { signInName = settings.lastUsername ?? "" }
+        }
+        if phase == .ready { phase = .needsSignIn(message: nil) }
+    }
+
+    /// The world and subscription stay for whoever signs in next, as long as they aren't a guest's already.
+    private func forgetSavedAccounts() {
+        try? credentials.deleteAll()
+        if guest == nil, let id = settings.accountID { settings[nil] = settings[id] }
+        settings.forgetSavedAccounts()
+        (accounts, account) = ([], nil)
+    }
+
+    // MARK: Accounts
+
+    private func loadAccounts() {
+        accounts = credentials.accounts()
+        log?.hide(accounts.map(\.username))
+        if let account = accounts.first(where: { $0.id == settings.accountID }) ?? accounts.first {
+            makeCurrent(account)
+            settings.lastUsername = account.username
+        } else {
+            account = nil
+        }
+        if signInName.isEmpty { signInName = settings.lastUsername ?? "" }
+        log?.hide([signInName])
+    }
+
+    private func makeCurrent(_ account: SavedAccount) {
+        self.account = account
+        // The first saved account takes over what was chosen before there could be more than one.
+        if settings.accountID == nil {
+            settings[account.id] = settings[nil]
+            settings[nil] = .init()
+        }
+        settings.accountID = account.id
+    }
+
+    /// Nobody is asked for a fingerprint until Play is pressed.
+    func switchAccount(to account: SavedAccount) {
+        guard phase.isSettled, accounts.contains(account) else { return }
+        if isCurrent(account) { cancelAdding() } else { use(account) }
+    }
+
+    /// Goes on as this account, which signs in again.
+    private func use(_ account: SavedAccount) {
+        makeCurrent(account)
+        (guest, signedIn, beforeAdding, earlyProblem) = (nil, nil, nil, nil)
+        settings.lastUsername = account.username
+        (signInName, remembersPassword) = (account.username, true)
+        selectWorld(settings[account.id].world)
+        switch phase {
+        case .needsSignIn: phase = .ready
+        // The problem may have been the other account's.
+        case .error where center != nil && hasRecovered && lastCheck != nil: becomeReady()
+        default: break
+        }
+    }
+
+    /// Without a world of its own, an account starts from the one that's chosen.
+    private func selectWorld(_ name: String?) {
+        if let world = name.flatMap({ matchWorld($0, in: worlds) }) { selectedWorld = world }
+    }
+
+    func addAccount() {
+        guard canAddAccount else { return }
+        beforeAdding = (phase, signInName, remembersPassword)
+        earlyProblem = nil
+        (signInName, remembersPassword) = ("", true)
+        phase = .needsSignIn(message: nil)
+    }
+
+    func cancelAdding() {
+        guard let before = beforeAdding else { return }
+        (beforeAdding, earlyProblem) = (nil, nil)
+        (signInName, remembersPassword) = (before.name, before.remembers)
+        if case .needsSignIn = phase { phase = before.phase }
+        if guest != nil, signedIn == nil, let account { use(account) }
     }
 
     // MARK: Playing
@@ -890,7 +1024,7 @@ struct LauncherLinks: Equatable {
         }
         switch await authenticate(services, center) {
         case .signedIn: await launch(services)
-        case .cancelled: phase = .ready
+        case .cancelled: phase = isAccountKnown ? .ready : .needsSignIn(message: nil)
         case .needsPassword(let message): phase = .needsSignIn(message: message)
         case .failed(let message): phase = .error(message)
         }
@@ -898,7 +1032,7 @@ struct LauncherLinks: Equatable {
 
     func choose(_ subscription: Subscription) async {
         guard case .chooseSubscription = phase, let services else { return }
-        settings.subscriptionID = subscription.id
+        settings[player].subscription = subscription.id
         await launch(services)
     }
 
@@ -906,7 +1040,7 @@ struct LauncherLinks: Equatable {
 
     private func launch(_ services: LauncherServices) async {
         guard let session = signedIn?.session, let center, let config, let world = selectedWorld else { return becomeReady() }
-        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == settings.subscriptionID }) else {
+        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == settings[player].subscription }) else {
             phase = .chooseSubscription(session.subscriptions)
             return
         }
@@ -959,7 +1093,7 @@ struct LauncherLinks: Equatable {
             case .neverAppeared: phase = .error("The game didn't start. CrossOver may need attention."); return
             case .exitedEarly: phase = .error("The game closed right after it started."); return
             }
-            settings.lastWorld = world.id
+            settings[player].world = world.id
             settings.resetDisplayOnce = false
             phase = .playing
             guard settings.keepOpen else {
@@ -1002,7 +1136,7 @@ struct LauncherLinks: Equatable {
     func show(_ phase: Phase, early: Early = .idle, isSignedOut: Bool = false) {
         self.phase = phase
         self.early = early
-        savedUsername = isSignedOut ? nil : credentials.savedUsername()
+        account = isSignedOut ? nil : accounts.first
     }
     #endif
 

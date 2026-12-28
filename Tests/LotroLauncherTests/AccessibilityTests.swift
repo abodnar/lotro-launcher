@@ -60,6 +60,29 @@ import Testing
         #expect(found.count == 30)
     }
 
+    /// The items of the menu at the top right, with a mark for the one that's checked.
+    func accountMenu(_ model: LauncherModel) -> [String] {
+        let menu = NSHostingMenu(rootView: AccountMenu(model: model))
+        menu.update()
+        return menu.items.map { $0.isSeparatorItem ? "-" : ($0.state == .on ? "✓ " : "") + $0.title }
+    }
+
+    @Test func theAccountMenuListsAccountsOnceThereAreTwo() async throws {
+        let model = await tests.opened()
+        #expect(accountMenu(model) == ["Add Account…", "Sign Out"])
+        tests.outside.logins.append(Credentials(username: "you", password: "pw2"))
+        await model.open()
+        #expect(accountMenu(model) == ["✓ me", "you", "-", "Add Account…", "Sign Out of “me”"])
+        model.addAccount()
+        await model.signIn(username: "guest", password: "x", remember: false)
+        #expect(accountMenu(model) == ["me", "you", "-", "Add Account…", "Sign Out of “guest”"])
+    }
+
+    @Test func theAccountMenuSaysWhatItIs() async throws {
+        let found = try await elements(of: MainView(model: await tests.opened()))
+        #expect(found.contains { $0.label == "Account: me" })
+    }
+
     @Test func theWorldMenuSaysItsNameOnce() async throws {
         let found = try await elements(of: FooterView(model: await tests.opened()))
         #expect(found.filter { $0.role == "AXPopUpButton" }.map(\.label) == ["World"])

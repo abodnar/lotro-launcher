@@ -65,11 +65,15 @@ LOTRO's own patcher does the updating, out of sight. The launcher copies the gam
 
 ## Password
 
-The password is saved only if you sign in with Touch ID turned on. It's encrypted, and using it takes your fingerprint or Mac password each time. It is sent only to `lotro.com` over HTTPS. Turning off Touch ID in Settings, or choosing **Sign Out** from your account name at the top right, deletes it. Your username stays filled in, unless you turn off **Remember with Touch ID** when you sign in.
+The password is saved only if you sign in with Touch ID turned on. It's encrypted, and using it takes your fingerprint or Mac password each time. It is sent only to `lotro.com` over HTTPS.
+
+If you have more than one account, choose **Add Account…** from your account name at the top right. That's also where you switch between them. Each saved account keeps its own password, last world and subscription. An account that you sign in to without **Remember with Touch ID** isn't added to the list.
+
+**Sign Out**, in the same menu, deletes that account's password and takes it off the list. Turning off Touch ID in Settings deletes every saved password. After the last one is gone, your username stays filled in, unless you turned off **Remember with Touch ID** when you signed in.
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 
