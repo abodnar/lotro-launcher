@@ -75,7 +75,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has repairing damaged game files. The same goes for playing with more than one account, and the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 
