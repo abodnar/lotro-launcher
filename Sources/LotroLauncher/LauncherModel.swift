@@ -308,7 +308,7 @@ struct FileDamage: Equatable {
         return .updating(progress)
     }()
     private func interrupted(_ state: BackupStore.State?) -> Message {
-        state?.unchecked == nil ? "The last update didn't finish, so the game may be damaged." : "The last repair didn't finish. Try again to go on with it."
+        state?.unchecked == nil ? "The last update didn't finish, so the game may be damaged." : "The last repair didn't finish. Try again to resume it."
     }
 
     init(services: @escaping (GameInstall) throws -> LauncherServices, locate: @escaping () throws(LocateError) -> GameInstall,
@@ -1360,7 +1360,7 @@ struct FileDamage: Equatable {
                 phase = .playing
                 // The launcher has to stay for what comes after the game.
                 while try services.gameProcess() == .game { try await services.pause(.seconds(2)) }
-                if endBullroarerSettings() { becomeReady() } else { phase = .error("Your normal game settings couldn't be put back yet. The launcher tries again before it starts LOTRO.") }
+                if endBullroarerSettings() { becomeReady() } else { phase = .error("Your normal game settings couldn't be put back yet. The launcher will try again before it starts LOTRO.") }
                 return
             }
             settings[player].world = world.id

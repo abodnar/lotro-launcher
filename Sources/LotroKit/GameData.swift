@@ -16,7 +16,7 @@ struct DataFileName {
 
 /// What a data file is for, in words that a player knows.
 public enum DataKind: String, Sendable, CaseIterable {
-    /// The first ones can only be checked partly, so they're the likeliest to be chosen by hand.
+    /// The first ones can only be partly checked, so they're the likeliest to be chosen by hand.
     case sounds, maps, texts, logic, general, landscape, animations, models, textures, highres, other
 
     init(_ set: String) {

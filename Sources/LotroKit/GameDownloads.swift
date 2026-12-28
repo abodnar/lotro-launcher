@@ -215,7 +215,7 @@ struct GameDownloads: Sendable {
     }
 
     private static func wrong(_ file: GameFile) -> ServerError {
-        ServerError(reason: "A file from SSG's server wasn't the one that its list describes, so it wasn't used.")
+        ServerError(reason: "A file downloaded from SSG failed its check, so it wasn't used.")
     }
 }
 

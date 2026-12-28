@@ -38,7 +38,7 @@ import Testing
             ("files-missing", .filesBroken(FileDamage(missing: ["client_mesh.dat", "client_mesh_aux_1.datx"], downloadSize: 5_964_300_288))),
             ("files-missing-offline", .filesBroken(FileDamage(missing: ["client_mesh.dat"], problem: Message(URLError(.notConnectedToInternet))))),
             ("files-downloading", .downloadingFiles(done: 1_200_000_000, total: 5_964_300_288)), ("files-repaired", .repaired),
-            ("files-failed", .repairFailed("There isn't enough free space. The repair needs \(bytes: 10_960_000_000) while it's running.")), ("files-interrupted", .updateFailed("The last repair didn't finish. Try again to go on with it.")),
+            ("files-failed", .repairFailed("There isn't enough free space. The repair needs \(bytes: 10_960_000_000) while it's running.")), ("files-interrupted", .updateFailed("The last repair didn't finish. Try again to resume it.")),
         ]
         let tests = LauncherModelTests()
         tests.outside.backup.kept = .init(folder: "f", inode: 1, date: .now)
@@ -191,7 +191,7 @@ import Testing
             ("failed", .bullroarerFailed(plan(.first, size), "There isn't enough free space. Bullroarer needs \(bytes: size + 5_000_000_000).")),
             ("failed-long", .bullroarerFailed(plan(.first, size), "CrossOver can't start a game from the launcher's folder, because no drive of the bottle leads there.")),
             ("refused", .updateFailed(PatchOutputParser.dataRefused)), ("silent", .patchServerSilent), ("closed", .error("Bullroarer's server isn't answering. It may have closed.")),
-            ("starting", .starting), ("playing", .playing), ("settings-not-back", .error("Your normal game settings couldn't be put back yet. The launcher tries again before it starts LOTRO.")),
+            ("starting", .starting), ("playing", .playing), ("settings-not-back", .error("Your normal game settings couldn't be put back yet. The launcher will try again before it starts LOTRO.")),
         ]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             func file(_ name: String) -> URL { folder.appending(path: "bullroarer-\(name)-\(appearance == .aqua ? "light" : "dark").png") }

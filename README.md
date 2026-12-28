@@ -15,10 +15,10 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Copies the game before each update, so you can go back
 - Checks the game's files, and downloads new ones if some are damaged or missing
 - Plays in English, German or French
-- Speaks English, German or French itself, whichever your Mac uses. If you're fluent and something sounds wrong, corrections are welcome
+- Is itself in English, German or French, depending on your Mac's language. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
 - Plays on Bullroarer, SSG's test server, beside your normal game
-- Has VoiceOver say when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
+- Works with VoiceOver, which tells you when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
 
 This is a free, unofficial fan project. It isn't connected with or endorsed by SSG, and contains none of the game's software. See [Trademarks and artwork](#trademarks-and-artwork).
 
@@ -49,9 +49,9 @@ If the world you've chosen is down, such as during maintenance, leave the launch
 
 ## Playing in German or French
 
-Choose **Game language** in Settings. The news follows it.
+Choose **Game language** in Settings. The news uses it too.
 
-The first time, the launcher downloads what's missing: about 4.6 GB for German, or 3.8 GB for French. It needs another 5 GB free while it works. You can cancel and go on later, for up to a week. The game stays in its old language until the new one is ready.
+The first time, the launcher downloads what's missing: about 4.6 GB for German, or 3.8 GB for French. It needs another 5 GB free while it works. You can cancel and resume within a week. The game stays in its old language until the new one is ready.
 
 The old language is then removed, unless you choose to keep it. It can take up to a week to get that space back, because the backup still has it. Going back later means downloading it again.
 
@@ -61,7 +61,7 @@ Before the first launch in another language, the launcher saves a copy of your g
 
 Bullroarer is where SSG tests new versions of the game. It's open only at times, has its own characters, and needs its own copy of the game's data. When it's open, you can choose it at the end of the world menu.
 
-- **The first time**, the launcher asks before it downloads about 47 GB, and needs another 5 GB free while it works. You can cancel and go on later, for up to a week. When SSG starts a new test, you may have to download it all again.
+- **The first time**, the launcher asks before it downloads about 47 GB, and needs another 5 GB free while it works. You can cancel and resume within a week. When SSG starts a new test, you may have to download it all again.
 - **Your normal game isn't changed.** Both versions use the same settings file in your Documents folder, though. So the launcher saves your settings and key bindings before you play on Bullroarer, and puts them back afterwards. Leave it open while you play. What plugins save isn't covered.
 - **To get the space back,** choose **Game > Delete Bullroarer's Files…**. The launcher also offers that once after Bullroarer has closed.
 - It's always in English, and there are no backups of it.
@@ -72,7 +72,7 @@ LOTRO's own patcher does the updating, out of sight. The launcher copies the gam
 
 - **Going back:** choose **Game > Restore Backup**. You'll need to update again before playing. A backup is kept for a week, or until the next update replaces it.
 - **Checking the game:** choose **Game > Check Game Files…**. It reads all of the game's data, which takes about a minute, and changes nothing.
-- **Repairing the game:** if files are damaged or missing, the launcher offers to download new ones. It says how much that is first, and needs another 5 GB free while it works. You can cancel the download and go on later, for up to a week. A backup is made before anything is replaced, so it can take up to a week to get the old files' space back.
+- **Repairing the game:** if files are damaged or missing, the launcher offers to download new ones. It says how much that is first, and needs another 5 GB free while it works. You can cancel the download and resume within a week. A backup is made before anything is replaced, so it can take up to a week to get the old files' space back.
 - **If something still looks or sounds wrong:** damage in sounds, maps, text and game logic can't always be found. After the check, choose **Replace Files…** to replace them anyway. For program files, choose **Repair…** in Settings.
 - **If an update stops moving:** after 2 minutes, the launcher offers **Stop and Try Again**.
 - **Other backup programs:** Time Machine skips these backups automatically. If you use another backup program, exclude `~/Library/Application Support/LOTRO Launcher/Backups` yourself, because it would save the whole game again.
@@ -93,7 +93,7 @@ Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neithe
 
 Choose **Help > Save Diagnostic Report…**. It makes a zip file of what the launcher and LOTRO's patcher did. Look through it, then attach it to an issue here if you like.
 
-It has no password, login ticket, LOTRO username, subscription name or Mac username in it, and it isn't sent anywhere.
+It doesn't contain your password, login ticket, LOTRO username, subscription name or Mac username, and it isn't sent anywhere.
 
 ## Development
 

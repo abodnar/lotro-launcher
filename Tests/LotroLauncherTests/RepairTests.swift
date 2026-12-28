@@ -187,7 +187,7 @@ import Testing
         outside.backup.unchecked = [Self.mesh]
         let model = await tests.opened()
         guard case .updateFailed(let reason) = model.phase else { Issue.record("\(model.phase)"); return }
-        #expect(reason == "The last repair didn't finish. Try again to go on with it." && model.hasBackup && !model.offersPlay && !outside.events.contains("update p:1"))
+        #expect(reason == "The last repair didn't finish. Try again to resume it." && model.hasBackup && !model.offersPlay && !outside.events.contains("update p:1"))
         await model.retry()
         #expect(outside.events.suffix(3) == ["update p:1", "check client_mesh.dat", "finish repair"] && model.phase == .repaired)
     }
@@ -306,7 +306,7 @@ import Testing
         #expect(said(loading, .downloadingFiles(done: 5, total: 9)) == nil)
         #expect(said(loading, .repairFailed("Broken.")) == "! The game wasn't repaired. Broken. The game files are as they were.")
         #expect(said(.updating(.init()), .checkingFiles(done: 0, total: 0, isAfterRepair: true)) == "Checking the new files")
-        #expect(said(.checkingFiles(done: 0, total: 0, isAfterRepair: true), .repaired) == "The game is repaired. The new files are up to date and were checked.")
+        #expect(said(.checkingFiles(done: 0, total: 0, isAfterRepair: true), .repaired) == "The game is repaired. The new files have been checked and are up to date.")
         #expect(said(.repaired, .ready) == "Ready to play.")
     }
 

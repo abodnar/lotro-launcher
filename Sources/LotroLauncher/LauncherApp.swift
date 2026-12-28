@@ -48,7 +48,7 @@ import SwiftUI
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.isBullroarer, model.phase == .playing {
             showMainWindow()
-            return ask("Bullroarer is still running.", "Your normal game settings can only be put back when it's done. If you quit now, the launcher does that the next time you open it. Until then, don't start LOTRO any other way.",
+            return ask("Bullroarer is still running.", "Your normal game settings can only be put back when it's done. If you quit now, the launcher will do that the next time you open it. Until then, don't start LOTRO any other way.",
                        confirm: "Stay Open", cancel: "Quit Anyway") ? .terminateCancel : .terminateNow
         }
         guard model.phase.usesGameFiles else { return .terminateNow }
@@ -82,7 +82,7 @@ import SwiftUI
 
     private func confirmQuitting() -> Bool {
         !ask(model.isBullroarer ? "Bullroarer is still being updated." : "LOTRO is still being updated.",
-             model.isBullroarer ? "Quitting now can damage its files, so that they have to be downloaded again. Your normal game isn't affected." : "Quitting now can leave the game damaged. The backup made before this update is kept.",
+             model.isBullroarer ? "Quitting now can damage its files, and then you'd have to download them again. Your normal game isn't affected." : "Quitting now can leave the game damaged. The backup made before this update is kept.",
              confirm: "Keep Updating", cancel: "Quit Anyway")
     }
 }
@@ -140,7 +140,7 @@ struct LauncherCommands: Commands {
 
 @MainActor func restoreBackup(_ model: LauncherModel) {
     guard ask("Restore the game from before its last update?",
-              "The current game files are replaced. You'll need to update again before you can play.", confirm: "Restore", cancel: "Cancel") else { return }
+              "This replaces the current game files. You'll need to update again before you can play.", confirm: "Restore", cancel: "Cancel") else { return }
     Task { await model.restoreBackup() }
 }
 
@@ -218,7 +218,7 @@ struct LauncherCommands: Commands {
 @MainActor func replaceQuestion(_ choices: [RepairPlan]) -> (question: NSAlert, menu: NSPopUpButton) {
     let alert = NSAlert(), menu = NSPopUpButton()
     alert.messageText = Message("Which files should be replaced?").shown
-    alert.informativeText = Message("The launcher downloads new ones from SSG. It makes a backup before it replaces anything.").shown
+    alert.informativeText = Message("The launcher will download new ones from SSG. It makes a backup before it replaces anything.").shown
     // Added one by one, because the menu drops names that are the same.
     for plan in choices {
         menu.menu?.addItem(NSMenuItem(title: Message("\(DataKind.names(plan.kinds)) (\(bytes: plan.downloadSize))").shown, action: nil, keyEquivalent: ""))

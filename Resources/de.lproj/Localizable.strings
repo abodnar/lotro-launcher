@@ -88,7 +88,7 @@
 "%@ The game is still in %@." = "%@ Das Spiel ist weiterhin auf %@.";
 "Not Now" = "Später";
 "Downloading %@" = "%@ wird geladen";
-"%@ of %@. If you cancel, you can go on later." = "%@ von %@. Du kannst jederzeit unterbrechen.";
+"%@ of %@. If you cancel, you can resume later." = "%@ von %@. Du kannst jederzeit unterbrechen.";
 "Checking the files" = "Die Dateien werden überprüft";
 "The language couldn't be changed" = "Die Sprache konnte nicht geändert werden";
 "Download %@ (%@)?" = "%@ laden (%@)?";
@@ -100,7 +100,7 @@
 "SSG changed where the game's files are. Use the official launcher to change the language for now." = "SSG hat die Spieldateien an einen anderen Ort verschoben. Ändere die Sprache vorerst mit dem offiziellen Launcher.";
 "There isn't enough free space. %@ needs %@ while it's being added." = "Es ist nicht genügend Speicherplatz frei. Zum Hinzufügen von %@ werden %@ benötigt.";
 "A link in the game folder leads somewhere else, so nothing was added there." = "Ein Link im Spielordner führt an einen anderen Ort, daher wurde dort nichts hinzugefügt.";
-"A file from SSG's server wasn't the one that its list describes, so it wasn't used." = "Eine Datei vom Server von SSG entsprach nicht der Beschreibung in der Dateiliste und wurde daher nicht verwendet.";
+"A file downloaded from SSG failed its check, so it wasn't used." = "Eine Datei vom Server von SSG entsprach nicht der Beschreibung in der Dateiliste und wurde daher nicht verwendet.";
 "%@ isn't complete, so %@ stays." = "%@ ist nicht vollständig, daher bleibt %@ erhalten.";
 
 /* Checking and repairing the game's data files */
@@ -108,7 +108,7 @@
 "Checking the game files" = "Spieldateien werden überprüft";
 "%@ of %@" = "%@ von %@";
 "No damage found" = "Keine Schäden gefunden";
-"Sounds, maps, text and game logic can only be checked partly. If something still seems wrong, you can replace files anyway." = "Klänge, Karten, Texte und Spiellogik lassen sich nur teilweise überprüfen. Wenn trotzdem etwas nicht stimmt, kannst du Dateien ersetzen.";
+"Sounds, maps, text and game logic can only be partly checked. If something still seems wrong, you can replace files anyway." = "Klänge, Karten, Texte und Spiellogik lassen sich nur teilweise überprüfen. Wenn trotzdem etwas nicht stimmt, kannst du Dateien ersetzen.";
 "Replace Files…" = "Dateien ersetzen …";
 "Done" = "Fertig";
 "Some game files are damaged" = "Einige Spieldateien sind beschädigt";
@@ -121,10 +121,10 @@
 "%@ The game files are as they were." = "%@ Die Spieldateien sind unverändert.";
 "Checking the new files" = "Die neuen Dateien werden überprüft";
 "The game is repaired" = "Das Spiel ist repariert";
-"The new files are up to date and were checked." = "Die neuen Dateien sind aktuell und wurden überprüft.";
-"The last repair didn't finish. Try again to go on with it." = "Die letzte Reparatur wurde nicht abgeschlossen. Versuche es erneut, um sie fortzusetzen.";
+"The new files have been checked and are up to date." = "Die neuen Dateien sind aktuell und wurden überprüft.";
+"The last repair didn't finish. Try again to resume it." = "Die letzte Reparatur wurde nicht abgeschlossen. Versuche es erneut, um sie fortzusetzen.";
 "Which files should be replaced?" = "Welche Dateien sollen ersetzt werden?";
-"The launcher downloads new ones from SSG. It makes a backup before it replaces anything." = "Der Launcher lädt neue von SSG. Bevor er etwas ersetzt, erstellt er ein Backup.";
+"The launcher will download new ones from SSG. It makes a backup before it replaces anything." = "Der Launcher lädt neue von SSG. Bevor er etwas ersetzt, erstellt er ein Backup.";
 "Replace" = "Ersetzen";
 "The list of files couldn't be loaded" = "Die Dateiliste konnte nicht geladen werden";
 "SSG's list of the game's files couldn't be read." = "Die Liste der Spieldateien von SSG konnte nicht gelesen werden.";
@@ -155,7 +155,7 @@
 "Ask before installing updates" = "Vor dem Installieren von Updates fragen";
 "Keep launcher open while playing" = "Launcher beim Spielen geöffnet lassen";
 "Game language" = "Sprache des Spiels";
-"The news follows it. The launcher's own language is set in System Settings." = "Sie gilt auch für die Neuigkeiten. Die Sprache des Launchers änderst du in den Systemeinstellungen.";
+"The news uses it too. The launcher's own language is set in System Settings." = "Sie gilt auch für die Neuigkeiten. Die Sprache des Launchers änderst du in den Systemeinstellungen.";
 "Game client" = "Spiel-Client";
 "64-bit" = "64 Bit";
 "32-bit" = "32 Bit";
@@ -180,7 +180,7 @@
 "Keep Updating" = "Weiter aktualisieren";
 "Quit Anyway" = "Trotzdem beenden";
 "Restore the game from before its last update?" = "Das Spiel auf den Stand vor dem letzten Update zurücksetzen?";
-"The current game files are replaced. You'll need to update again before you can play." = "Die aktuellen Spieldateien werden ersetzt. Du musst das Spiel erneut aktualisieren, bevor du spielen kannst.";
+"This replaces the current game files. You'll need to update again before you can play." = "Die aktuellen Spieldateien werden ersetzt. Du musst das Spiel erneut aktualisieren, bevor du spielen kannst.";
 "Restore" = "Wiederherstellen";
 "LOTRO Launcher Report.zip" = "LOTRO Launcher Bericht.zip";
 "The report has the launcher's and patcher's logs, but no password or account name. It isn't sent anywhere." = "Der Bericht enthält die Protokolle des Launchers und des Patchers, aber kein Passwort und keinen Kontonamen. Er wird nirgendwohin gesendet.";
@@ -244,12 +244,12 @@
 "Bullroarer, SSG's test server" = "Bullroarer, der Testserver von SSG";
 "Ready to play on Bullroarer." = "Bereit zum Spielen auf Bullroarer.";
 "Download Bullroarer (%@)?" = "Bullroarer laden (%@)?";
-"It's SSG's test server, with its own characters and its own copy of the game. That needs %@ of free space. You can delete it at any time." = "Das ist der Testserver von SSG, mit eigenen Charakteren und einer eigenen Kopie des Spiels. Sie braucht %@ freien Speicherplatz. Du kannst sie jederzeit löschen.";
+"It's SSG's test server, with its own characters and its own copy of the game. You'll need %@ of free space. You can delete it at any time." = "Das ist der Testserver von SSG, mit eigenen Charakteren und einer eigenen Kopie des Spiels. Sie braucht %@ freien Speicherplatz. Du kannst sie jederzeit löschen.";
 "Bullroarer has a new version" = "Bullroarer hat eine neue Version";
-"The files here can't be updated to it. New ones replace them, which takes a download of %@." = "Die Dateien hier können nicht darauf aktualisiert werden. Neue ersetzen sie, dafür müssen %@ geladen werden.";
+"Your current files can't be updated to it, so new ones have to be downloaded: %@." = "Die Dateien hier können nicht darauf aktualisiert werden. Neue ersetzen sie, dafür müssen %@ geladen werden.";
 "Some of Bullroarer's files are missing" = "Einige Dateien von Bullroarer fehlen";
 "Some of Bullroarer's files are missing." = "Einige Dateien von Bullroarer fehlen.";
-"Downloading them again takes %@." = "Dafür müssen %@ neu geladen werden.";
+"They have to be downloaded again: %@." = "Dafür müssen %@ neu geladen werden.";
 "Downloading Bullroarer" = "Bullroarer wird geladen";
 "Bullroarer isn't ready" = "Bullroarer ist nicht bereit";
 "Updating Bullroarer" = "Bullroarer wird aktualisiert";
@@ -262,13 +262,13 @@
 "Bullroarer's server isn't answering. It may have closed." = "Der Server von Bullroarer antwortet nicht. Vielleicht wurde er geschlossen.";
 "Bullroarer is always in English." = "Bullroarer ist immer auf Englisch.";
 "Bullroarer wasn't started, because a copy of your normal game settings couldn't be saved first." = "Bullroarer wurde nicht gestartet, weil vorher keine Kopie deiner normalen Spieleinstellungen gesichert werden konnte.";
-"Your normal game settings couldn't be put back yet. The launcher tries again before it starts LOTRO." = "Deine normalen Spieleinstellungen konnten noch nicht wiederhergestellt werden. Der Launcher versucht es erneut, bevor er LOTRO startet.";
+"Your normal game settings couldn't be put back yet. The launcher will try again before it starts LOTRO." = "Deine normalen Spieleinstellungen konnten noch nicht wiederhergestellt werden. Der Launcher versucht es erneut, bevor er LOTRO startet.";
 "LOTRO wasn't started, because your game settings from before Bullroarer couldn't be put back. %@" = "LOTRO wurde nicht gestartet, weil deine Spieleinstellungen von vor Bullroarer nicht wiederhergestellt werden konnten. %@";
 "Bullroarer is still running." = "Bullroarer läuft noch.";
-"Your normal game settings can only be put back when it's done. If you quit now, the launcher does that the next time you open it. Until then, don't start LOTRO any other way." = "Deine normalen Spieleinstellungen können erst danach wiederhergestellt werden. Wenn du jetzt beendest, macht der Launcher das, sobald du ihn wieder öffnest. Starte LOTRO bis dahin nicht auf andere Weise.";
+"Your normal game settings can only be put back when it's done. If you quit now, the launcher will do that the next time you open it. Until then, don't start LOTRO any other way." = "Deine normalen Spieleinstellungen können erst danach wiederhergestellt werden. Wenn du jetzt beendest, macht der Launcher das, sobald du ihn wieder öffnest. Starte LOTRO bis dahin nicht auf andere Weise.";
 "Stay Open" = "Geöffnet lassen";
 "Bullroarer is still being updated." = "Bullroarer wird noch aktualisiert.";
-"Quitting now can damage its files, so that they have to be downloaded again. Your normal game isn't affected." = "Wenn du jetzt beendest, können die Dateien beschädigt werden und müssen dann neu geladen werden. Dein normales Spiel ist davon nicht betroffen.";
+"Quitting now can damage its files, and then you'd have to download them again. Your normal game isn't affected." = "Wenn du jetzt beendest, können die Dateien beschädigt werden und müssen dann neu geladen werden. Dein normales Spiel ist davon nicht betroffen.";
 "Delete Bullroarer's Files…" = "Dateien von Bullroarer löschen …";
 "Delete Bullroarer's files (%@)?" = "Dateien von Bullroarer löschen (%@)?";
 "Your normal game isn't affected. To play on Bullroarer again, you'd have to download them again." = "Dein normales Spiel ist davon nicht betroffen. Um wieder auf Bullroarer zu spielen, müsstest du sie neu laden.";

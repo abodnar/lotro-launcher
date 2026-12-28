@@ -25,7 +25,7 @@ struct SettingsView: View {
                     ForEach(GameLanguage.allCases, id: \.self) { Text($0.ownName).tag($0) }
                 } label: {
                     Text("Game language")
-                    if model.isBullroarer { Text("Bullroarer is always in English.") } else { Text("The news follows it. The launcher's own language is set in System Settings.") }
+                    if model.isBullroarer { Text("Bullroarer is always in English.") } else { Text("The news uses it too. The launcher's own language is set in System Settings.") }
                 }
                 .disabled(!model.canChangeLanguage)
             }

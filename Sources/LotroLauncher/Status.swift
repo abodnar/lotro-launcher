@@ -28,9 +28,9 @@ struct Status: Equatable {
         case .patchServerSilent: ("Bullroarer's patch server isn't answering", "The game wasn't changed. Try again in a few minutes.")
         case .bullroarerNeeded(let plan):
             switch plan.reason {
-            case .first: ("Download Bullroarer (\(bytes: plan.downloadSize))?", "It's SSG's test server, with its own characters and its own copy of the game. That needs \(bytes: plan.spaceNeeded) of free space. You can delete it at any time.")
-            case .outdated: ("Bullroarer has a new version", "The files here can't be updated to it. New ones replace them, which takes a download of \(bytes: plan.downloadSize).")
-            case .missing: ("Some of Bullroarer's files are missing", "Downloading them again takes \(bytes: plan.downloadSize).")
+            case .first: ("Download Bullroarer (\(bytes: plan.downloadSize))?", "It's SSG's test server, with its own characters and its own copy of the game. You'll need \(bytes: plan.spaceNeeded) of free space. You can delete it at any time.")
+            case .outdated: ("Bullroarer has a new version", "Your current files can't be updated to it, so new ones have to be downloaded: \(bytes: plan.downloadSize).")
+            case .missing: ("Some of Bullroarer's files are missing", "They have to be downloaded again: \(bytes: plan.downloadSize).")
             }
         case .downloadingBullroarer: ("Downloading Bullroarer", nil)
         case .bullroarerFailed(_, let reason): ("Bullroarer isn't ready", "\(reason) Your normal game isn't affected.")
@@ -66,11 +66,11 @@ struct Status: Equatable {
         case .languageFailed(let language, let reason): ("\(language) wasn't added", "\(reason) The game is still in \(gameLanguage).")
         case .checkingFiles(_, _, isAfterRepair: false): ("Checking the game files", nil)
         case .checkingFiles: ("Checking the new files", nil)
-        case .filesInOrder: ("No damage found", "Sounds, maps, text and game logic can only be checked partly. If something still seems wrong, you can replace files anyway.")
+        case .filesInOrder: ("No damage found", "Sounds, maps, text and game logic can only be partly checked. If something still seems wrong, you can replace files anyway.")
         case .filesBroken(let damage): (damage.missing.isEmpty ? "Some game files are damaged" : "Some game files are missing", Self.explain(damage))
         case .downloadingFiles: ("Downloading game files", nil)
         case .repairFailed(let reason): ("The game wasn't repaired", "\(reason) The game files are as they were.")
-        case .repaired: ("The game is repaired", "The new files are up to date and were checked.")
+        case .repaired: ("The game is repaired", "The new files have been checked and are up to date.")
         case .busy(let process): ("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…", nil)
         case .offline where serversAreDown: (outage?.title ?? "", outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.")
         case .offline: ("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.")

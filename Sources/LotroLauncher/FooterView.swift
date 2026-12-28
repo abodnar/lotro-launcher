@@ -271,7 +271,7 @@ struct DownloadProgressView: View {
 
     var explanation: Message {
         if let detail, total > 0 { return detail }
-        return done < total ? "\(bytes: done) of \(bytes: total). If you cancel, you can go on later." : "Checking the files"
+        return done < total ? "\(bytes: done) of \(bytes: total). If you cancel, you can resume later." : "Checking the files"
     }
 }
 
