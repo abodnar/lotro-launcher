@@ -55,12 +55,16 @@ struct FooterView: View {
         case .starting: waiting("Starting LOTRO…")
         case .playing: message("LOTRO is running", "Have fun.") {}
         case .busy(let process): waiting("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…")
+        case .offline where model.serversAreDown:
+            message(model.outage?.title ?? "", model.outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.") {
+                action("Try Again") { await model.retry() }
+            }
         case .offline:
             message("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.") {
                 action("Try Again") { await model.retry() }
             }
         case .patchServerSilent:
-            message("LOTRO's patch server isn't answering", "The game wasn't changed. Try again in a few minutes.") {
+            message("LOTRO's patch server isn't answering", model.outage.map { "\($0.title). \($0.advice ?? "")" } ?? "The game wasn't changed. Try again in a few minutes.") {
                 action("Try Again") { await model.retry() }
             }
         case .error(let reason):
@@ -116,29 +120,18 @@ private struct ReadyView: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Picker("World", selection: $model.selectedWorld) {
-                        ForEach(model.worlds) { world in
-                            Text(model.availability[world.id] == false ? "\(world.id) (unavailable)" : world.id).tag(Optional(world))
-                        }
-                    }
-                    .labelsHidden().frame(width: 220).accessibilityLabel("World")
-                    if isAvailable == false {
-                        Toggle(isOn: Binding { isAwaited } set: { isOn in Task { await model.tellWhenBack(isOn) } }) {
-                            Label("Tell Me When It's Back", systemImage: isAwaited ? "bell.fill" : "bell")
-                        }
-                        .toggleStyle(.button).controlSize(.small)
+                Picker("World", selection: $model.selectedWorld) {
+                    ForEach(model.worlds) { world in
+                        Text(model.availability[world.id] == false ? "\(world.id) (unavailable)" : world.id).tag(Optional(world))
                     }
                 }
+                .labelsHidden().frame(width: 220).accessibilityLabel("World")
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
                         Label(problem.message, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).help(problem.message)
-                    } else if model.notificationsAreOff, isAvailable == false {
-                        Label("Notifications for LOTRO Launcher are off in System Settings.", systemImage: "bell.slash").foregroundStyle(.secondary).lineLimit(2)
                     } else {
                         Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text("\(status) \(model.phase == .checking ? "Checking for updates…" : "Game is up to date.")")
-                            .foregroundStyle(.secondary)
+                        Text(status).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -150,7 +143,6 @@ private struct ReadyView: View {
 
     /// `nil` when the servers didn't say.
     private var isAvailable: Bool? { model.selectedWorld.flatMap { model.availability[$0.id] } }
-    private var isAwaited: Bool { model.awaitedWorld != nil && model.awaitedWorld == model.selectedWorld?.id }
 
     private var color: Color {
         switch isAvailable {
@@ -161,12 +153,9 @@ private struct ReadyView: View {
     }
 
     private var status: String {
-        switch isAvailable {
-        case true?: "Online."
-        case false? where isAwaited: "Waiting for this world."
-        case false?: "This world is unavailable."
-        case nil: "This world couldn't be checked."
-        }
+        if let outage = model.outage, let advice = outage.advice { return "\(outage.title). \(advice)" }
+        let world = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
+        return "\(world) \(model.phase == .checking ? "Checking for updates…" : "Game is up to date.")"
     }
 }
 
@@ -196,7 +185,8 @@ private struct SignInView: View {
             HStack {
                 if model.settings.useTouchID { Toggle("Remember with Touch ID", isOn: $model.remembersPassword) }
                 Spacer()
-                if prompt.isChecking { Text("Checking for updates…").foregroundStyle(.secondary) }
+                if let outage = model.outage { Text("\(outage.title). \(outage.advice ?? "")").foregroundStyle(.secondary).lineLimit(1) }
+                else if prompt.isChecking { Text("Checking for updates…").foregroundStyle(.secondary) }
             }
         }
         .onAppear {

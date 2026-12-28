@@ -1,7 +1,7 @@
 import AppKit
 import UserNotifications
 
-/// Touched only once someone asks to be told something, because macOS allows it only inside a real app.
+/// Touched only once there's something to wait for, because macOS allows it only inside a real app.
 final class Notifications: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let live = Notifications()
 

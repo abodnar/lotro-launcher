@@ -53,6 +53,15 @@ import Testing
         if let line { #expect(written.hasSuffix("  \(line)\n")) } else { #expect(written.isEmpty) }
     }
 
+    @Test func repeatedAnswersAreNotedOnlyWhenTheyChange() async throws {
+        let log = log(), answers = Counter(from: 0)
+        let replies: [(Int, String)] = [(200, "ok"), (503, "x"), (503, "x"), (200, ""), (200, ""), (200, "ok"), (503, "x")]
+        let http = NotingHTTP(FakeHTTP { _ in let reply = replies[answers.next()]; return (reply.0, Data(reply.1.utf8)) }, changesOnly: true) { log.note($0) }
+        for _ in replies { _ = try await http.send(URLRequest(url: URL(string: "https://gls.lotro.com/a?s=1")!)) }
+        let lines = try text(log.file).split(separator: "\n").map { $0.components(separatedBy: "  ").last! }
+        #expect(lines == ["Server error 503 from gls.lotro.com/a", "Empty answer from gls.lotro.com/a", "Server error 503 from gls.lotro.com/a"])
+    }
+
     @Test func aReportHasTheLogsAndNothingPrivate() throws {
         let log = log(), logs = "Bottles/LOTRO/drive_c/users/crossover/Local Settings/Application Data/The Lord of the Rings Online"
         log.note("hello")

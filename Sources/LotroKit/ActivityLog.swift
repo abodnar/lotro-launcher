@@ -65,9 +65,13 @@ func timestamp(_ date: Date) -> String {
 public struct NotingHTTP: HTTP {
     private let http: any HTTP
     private let note: @Sendable (String) -> Void
+    /// The last problem at each address, for requests that are repeated.
+    private let last: LastProblems?
 
-    public init(_ http: any HTTP, note: @escaping @Sendable (String) -> Void) {
+    /// With `changesOnly`, a problem is noted only when it's new, and empty answers count as one.
+    public init(_ http: any HTTP, changesOnly: Bool = false, note: @escaping @Sendable (String) -> Void) {
         self.http = http
+        last = changesOnly ? LastProblems() : nil
         self.note = note
     }
 
@@ -75,12 +79,29 @@ public struct NotingHTTP: HTTP {
         let address = (request.url?.host() ?? "?") + (request.url?.path() ?? "")
         do {
             let answer = try await http.send(request)
-            if answer.1.statusCode >= 400 { note("Server error \(answer.1.statusCode) from \(address)") }
+            if answer.1.statusCode >= 400 { report("Server error \(answer.1.statusCode) from \(address)", request) }
+            else { report(last != nil && answer.0.isEmpty ? "Empty answer from \(address)" : nil, request) }
             return answer
         } catch {
             let problem = error as NSError
-            if !(error is CancellationError), problem.code != NSURLErrorCancelled { note("No answer from \(address): \(problem.domain) \(problem.code)") }
+            if !(error is CancellationError), problem.code != NSURLErrorCancelled { report("No answer from \(address): \(problem.domain) \(problem.code)", request) }
             throw error
+        }
+    }
+
+    private func report(_ problem: String?, _ request: URLRequest) {
+        let isNew = last?.replace(with: problem, at: request.url) ?? true
+        if let problem, isNew { note(problem) }
+    }
+
+    private final class LastProblems: Sendable {
+        private let problems = Mutex<[URL?: String]>([:])
+        /// Returns whether it's a different one.
+        func replace(with problem: String?, at url: URL?) -> Bool {
+            problems.withLock { problems in
+                defer { problems[url] = problem }
+                return problems[url] != problem
+            }
         }
     }
 }

@@ -12,7 +12,7 @@ The news here is made up, and the hills stand in for the current banner from Sta
 - Signs in with Touch ID, or with a password from your password manager
 - Lets you press Play while it checks for updates, and starts the game when the check is done
 - Copies the game before each update, so you can go back
-- Shows the news, and which worlds are online. It can tell you when a world is back
+- Shows the news, and which worlds are online. If yours is down, it tells you when it's back
 
 This is an unofficial project. It isn't connected with or endorsed by SSG, and contains none of the game's artwork or software.
 
@@ -43,7 +43,7 @@ There's no ready-made download. macOS blocks apps from the internet that aren't 
 
 Open the app and press **Play**. The launcher closes once the game's window is in front; to keep it open, change that in Settings. **Game > Open Official Launcher** is there if something goes wrong or SSG has new terms to accept.
 
-The launcher checks the worlds again every 5 minutes. If yours is unavailable, press **Tell Me When It's Back** to get a notification. It then checks every minute, for as long as the launcher is open and your Mac is awake.
+If the world you've chosen is down, such as during maintenance, leave the launcher open. It checks every minute while your Mac is awake, and sends a notification when the world is back. macOS asks you to allow that the first time. To turn it off, use **Tell me when my world is back** in Settings.
 
 ## Updates and backups
 
@@ -73,7 +73,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 ## Not proven yet
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has the notification that a world is back, and what SSG's servers answer during maintenance isn't known for certain. Updates and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

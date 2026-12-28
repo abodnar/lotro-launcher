@@ -15,6 +15,7 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("Log in to the last world after signing in", isOn: $settings.playsAfterSignIn)
+                Toggle("Tell me when my world is back", isOn: Binding { settings.tellsWhenBack } set: { model.setTellsWhenBack($0) })
                 Toggle("Ask before installing updates", isOn: $settings.askBeforeUpdating)
                 Toggle("Keep launcher open while playing", isOn: $settings.keepOpen)
             }

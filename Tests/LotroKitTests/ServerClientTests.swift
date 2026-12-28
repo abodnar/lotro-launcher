@@ -41,6 +41,24 @@ import Testing
         #expect(try await client.status(of: peregrin) == nil)
     }
 
+    /// Nobody can play on a world whose server answers without saying where to log in.
+    @Test(arguments: [(503, ""), (404, "<html>"), (200, "<html><p>Maintenance</html>"), (200, "<Status/>")])
+    func anyAnswerWithoutLoginServersMeansUnavailable(status: Int, body: String) async throws {
+        let (client, _) = client(Data(body.utf8), status: status)
+        #expect(try await client.status(of: peregrin) == nil)
+    }
+
+    @Test func noAnswerIsNotAStatus() async {
+        let client = ServerClient(http: FakeHTTP { _ in throw URLError(.timedOut) })
+        await #expect(throws: URLError.self) { try await client.status(of: peregrin) }
+    }
+
+    @Test func aListWithoutWorldsIsAProblem() async {
+        let xml = "<R><Datacenter><Name>LOTRO</Name><AuthServer>https://gls.lotro.com/a</AuthServer><PatchServer>p:1</PatchServer><LauncherConfigurationServer>http://gls.lotro.com/c</LauncherConfigurationServer></Datacenter></R>"
+        let (client, _) = client(Data(xml.utf8))
+        await #expect(throws: ServerError.self) { try await client.datacenter() }
+    }
+
     @Test func readsTheLauncherConfig() async throws {
         let (client, _) = client(try fixture("config.xml"))
         let config = try await client.config(at: URL(string: "http://gls.lotro.com/c.xml")!)

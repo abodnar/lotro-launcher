@@ -42,6 +42,9 @@ final class Outside: @unchecked Sendable {
     var queueHangs = false
     var isOnline = true
     var available: Set<String> = ["Sting", "Peregrin [RP]"]
+    /// Why the server information can't be loaded, while this Mac's own connection works.
+    var serverProblem: (any Error)?
+    var duringServerCheck: @MainActor () async -> Void = {}
     /// Worlds whose status can't be read, which isn't the same as being down.
     var unreadable: Set<String> = []
     /// Runs once a world's status is known, but before it's handed over.
@@ -52,6 +55,11 @@ final class Outside: @unchecked Sendable {
     var iniWorld: String?
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     var requests: [LaunchRequest] = []
+
+    func reachServers() throws {
+        guard isOnline else { throw URLError(.notConnectedToInternet) }
+        if let serverProblem { throw serverProblem }
+    }
 
     func next<T>(_ list: ReferenceWritableKeyPath<Outside, [T]>) -> T {
         lock.withLock { self[keyPath: list].count > 1 ? self[keyPath: list].removeFirst() : self[keyPath: list][0] }
@@ -82,7 +90,7 @@ struct FakeCredentials: CredentialStore {
         let status = WorldStatus(loginServers: ["l"], queueURLs: [], nowServing: 0)
         let services = LauncherServices(
             datacenter: {
-                guard outside.isOnline else { throw URLError(.notConnectedToInternet) }
+                try outside.reachServers()
                 return Datacenter(worlds: worlds, authServer: URL(string: "https://gls.lotro.com/a")!, patchServer: "p:1", configURL: URL(string: "https://gls.lotro.com/c")!)
             },
             config: { _ in LauncherConfig(["DisablePatch": outside.patchingIsOff ? "true" : "false", "URL.Support": "https://help.standingstonegames.com", "URL.Account": "https://my.example/?l={lang}"]) },
@@ -91,9 +99,15 @@ struct FakeCredentials: CredentialStore {
                 outside.whileLoading()
                 let isUnreadable = outside.unreadable.contains($0.id), isAvailable = outside.available.contains($0.id)
                 await outside.duringStatus()
-                if isUnreadable { throw URLError(.timedOut) }
+                if isUnreadable || !outside.isOnline { throw URLError(.timedOut) }
                 return isAvailable ? status : nil
             },
+            checkServers: {
+                outside.note("check servers")
+                await outside.duringServerCheck()
+                try outside.reachServers()
+            },
+            isOnline: { outside.note("check online"); return outside.isOnline },
             news: { _ in outside.news },
             lastPlayedWorld: { outside.iniWorld },
             login: { _, username, password in

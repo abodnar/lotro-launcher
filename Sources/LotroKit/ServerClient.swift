@@ -103,14 +103,15 @@ public struct ServerClient: Sendable {
             let world = World(id: name, statusURL: status, chatServer: element.text("ChatServerUrl") ?? "")
             return (element.text("Order").flatMap { Int($0) } ?? .max, world)
         }
+        guard !worlds.isEmpty else { throw ServerError(reason: "The server list has no worlds.") }
         return Datacenter(worlds: worlds.sorted { $0.0 < $1.0 }.map(\.1), authServer: try secured(auth), patchServer: patch, configURL: try secured(config))
     }
 
-    /// `nil` when the world is unavailable, which the server reports as an empty reply.
+    /// `nil` when the world is unavailable, which the server reports as an empty reply. An error, or anything else without
+    /// login servers, counts as that too, because nobody can play there. Throws if there's no answer at all.
     public func status(of world: World) async throws -> WorldStatus? {
-        let data = try await fetch(URLRequest(url: try secured(world.statusURL)))
-        guard !data.isEmpty else { return nil }
-        let root = try XML.parse(data)
+        let (data, response) = try await http.send(URLRequest(url: try secured(world.statusURL)))
+        guard response.statusCode == 200, !data.isEmpty, let root = try? XML.parse(data) else { return nil }
         func list(_ name: String) -> [String] { (root.text(name) ?? "").split(separator: ";").map(String.init) }
         let servers = list("loginservers")
         guard !servers.isEmpty else { return nil }

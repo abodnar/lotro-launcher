@@ -17,6 +17,10 @@ struct LauncherServices: Sendable {
     var datacenter: @Sendable () async throws -> Datacenter
     var config: @Sendable (URL) async throws -> LauncherConfig
     var status: @Sendable (World) async throws -> WorldStatus?
+    /// Fails as loading the server information would, but keeps nothing.
+    var checkServers: @Sendable () async throws -> Void
+    /// Whether this Mac's own connection works, whatever state the game's servers are in.
+    var isOnline: @Sendable () async -> Bool
     var news: @Sendable (LauncherConfig) async throws -> [NewsItem]
     var lastPlayedWorld: @Sendable () -> String?
 

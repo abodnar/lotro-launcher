@@ -13,14 +13,23 @@ import Testing
     func refreshed(_ model: LauncherModel, after seconds: TimeInterval = 300) async {
         outside.clock += seconds
         await model.refreshWorlds(ifOlderThan: 60)
+        await model.telling?.value
     }
 
     /// Opened with Sting chosen while it's down.
     func openedWhileDown() async -> LauncherModel {
         outside.available = ["Peregrin [RP]"]
         tests.settings.lastWorld = "Sting"
-        return await tests.opened()
+        return await opened()
     }
+
+    func opened() async -> LauncherModel {
+        let model = await tests.opened()
+        await model.telling?.value
+        return model
+    }
+
+    var told: [String] { outside.events.filter { $0.hasPrefix("notify") } }
 
     /// Gives up after a while, so a mistake fails the test instead of hanging it.
     func wait(until isDone: () -> Bool) async {
@@ -154,9 +163,8 @@ import Testing
 
     @Test func watchingReadsEveryMinuteWhileWaiting() async {
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
         #expect(await watch(model, for: 180) == [60, 120, 180])
-        await model.tellWhenBack(false)
+        model.setTellsWhenBack(false)
         // The last reading was 10 seconds before this starts.
         #expect(await watch(model, for: 600) == [290, 590])
     }
@@ -176,114 +184,282 @@ import Testing
         #expect(await watch(model, for: 60) == [0])
     }
 
-    // MARK: Telling when a world is back
+    // MARK: Telling when the chosen world is back
 
-    @Test func tellsOnceWhenTheWorldIsBack() async {
+    @Test func tellsOnceForEachOutage() async {
         let model = await openedWhileDown()
-        #expect(outside.count("ask to notify") == 0)
-        await model.tellWhenBack(true)
         #expect(model.awaitedWorld == "Sting" && outside.count("ask to notify") == 1)
+        #expect(model.outage?.title == "Sting is down" && model.outage?.advice == "You'll be told when it's back.")
         await refreshed(model)
-        #expect(model.awaitedWorld == "Sting" && outside.count("notify Sting is back") == 0)
+        #expect(told.isEmpty)
         outside.available = ["Sting"]
         await refreshed(model)
-        #expect(model.awaitedWorld == nil && outside.count("notify Sting is back") == 1)
+        await refreshed(model)
+        #expect(model.awaitedWorld == nil && model.outage == nil && told == ["notify Sting is back"])
         outside.available = []
         await refreshed(model)
         outside.available = ["Sting"]
         await refreshed(model)
-        #expect(outside.count("notify Sting is back") == 1)
+        #expect(told == ["notify Sting is back", "notify Sting is back"])
     }
 
-    @Test func aFailedReadIsNotTheWorldComingBack() async {
-        let model = await openedWhileDown()
-        await model.tellWhenBack(true)
-        outside.unreadable = ["Sting"]
+    @Test func aWorldThatWasNeverDownIsNotMentioned() async {
+        let model = await opened()
         await refreshed(model)
-        #expect(model.awaitedWorld == "Sting" && outside.count("notify Sting is back") == 0)
+        outside.available = ["Grond [EU]", "Sting", "Peregrin [RP]"]
+        await refreshed(model)
+        #expect(told.isEmpty && outside.count("ask to notify") == 0)
+    }
+
+    @Test func goingDownLaterCountsToo() async {
+        let model = await opened()
+        outside.available = []
+        await refreshed(model)
+        #expect(model.awaitedWorld == "Sting" && outside.count("ask to notify") == 1)
     }
 
     @Test func openingAgainTellsToo() async {
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
         outside.available = ["Sting"]
         await model.open()
-        #expect(model.awaitedWorld == nil && outside.count("notify Sting is back") == 1)
+        await model.telling?.value
+        #expect(told == ["notify Sting is back"])
     }
 
-    @Test func waitingCanBeTurnedOff() async {
+    @Test func choosingAnotherWorldWaitsForThatOne() async {
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
-        await model.tellWhenBack(false)
+        model.selectedWorld = model.worlds[0]
+        #expect(model.awaitedWorld == "Grond [EU]")
         outside.available = ["Sting"]
         await refreshed(model)
-        #expect(model.awaitedWorld == nil && outside.count("notify Sting is back") == 0)
+        #expect(told.isEmpty)
+        outside.available = ["Grond [EU]", "Sting"]
+        await refreshed(model)
+        #expect(told == ["notify Grond [EU] is back"])
     }
 
-    @Test func choosingAnotherWorldKeepsWaiting() async {
+    @Test func choosingAWorldThatIsUpEndsTheWait() async {
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
         model.selectedWorld = model.worlds[2]
+        #expect(model.awaitedWorld == nil)
         outside.available = ["Sting", "Peregrin [RP]"]
         await refreshed(model)
-        #expect(outside.count("notify Sting is back") == 1 && model.selectedWorld?.id == "Peregrin [RP]")
+        #expect(told.isEmpty)
     }
 
-    @Test func onlyOneWorldIsWaitedFor() async {
+    @Test func turnedOffNothingIsAskedOrTold() async {
+        tests.settings.tellsWhenBack = false
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
-        model.selectedWorld = model.worlds[0]
-        await model.tellWhenBack(true)
-        #expect(model.awaitedWorld == "Grond [EU]")
+        #expect(model.awaitedWorld == nil && model.outage?.title == "Sting is down" && model.outage?.advice == nil)
+        outside.available = ["Sting"]
+        await refreshed(model)
+        #expect(told.isEmpty && outside.count("ask to notify") == 0)
     }
 
-    @Test func onlyAWorldThatIsDownCanBeWaitedFor() async {
-        let model = await tests.opened()
-        await model.tellWhenBack(true)
-        #expect(model.awaitedWorld == nil && outside.count("ask to notify") == 0)
+    @Test func theSettingWorksWhileTheWorldIsDown() async {
+        let model = await openedWhileDown()
+        model.setTellsWhenBack(false)
+        #expect(model.awaitedWorld == nil && !tests.settings.tellsWhenBack)
+        model.setTellsWhenBack(true)
+        #expect(model.awaitedWorld == "Sting" && tests.settings.tellsWhenBack)
+        await model.telling?.value
     }
 
-    @Test func beingRefusedIsSaidAndEndsTheWait() async {
+    @Test func theSettingIsOnUntilTurnedOffAndIsKept() {
+        let store = UserDefaults(suiteName: FileManager.default.temporaryDirectory.appending(path: "lotro-tests-\(UUID().uuidString)").path)!
+        let settings = LauncherSettings(store: store)
+        #expect(settings.tellsWhenBack)
+        settings.tellsWhenBack = false
+        #expect(!LauncherSettings(store: store).tellsWhenBack)
+    }
+
+    @Test func aRefusalIsSaidUntilItChanges() async {
         outside.allowsNotifications = false
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
-        #expect(model.awaitedWorld == nil && model.notificationsAreOff)
+        #expect(model.notificationsAreOff && model.outage?.advice == "Notifications are off in System Settings.")
+        // Nothing is promised, so there's no hurry.
+        #expect(await watch(model, for: 300) == [300])
         outside.allowsNotifications = true
-        await model.tellWhenBack(true)
-        #expect(model.awaitedWorld == "Sting" && !model.notificationsAreOff)
-    }
-
-    @Test func turningItOffBeforeAnsweringIsNotARefusal() async {
-        outside.allowsNotifications = false
-        let model = await openedWhileDown()
-        outside.whileAskingToNotify = { await model.tellWhenBack(false) }
-        await model.tellWhenBack(true)
-        #expect(model.awaitedWorld == nil && !model.notificationsAreOff)
+        await model.becameActive()
+        await model.telling?.value
+        #expect(!model.notificationsAreOff && model.outage?.advice == "You'll be told when it's back.")
     }
 
     @Test func playingThereEndsTheWaitQuietly() async {
         tests.settings.keepOpen = true
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
         outside.available = ["Sting"]
         await model.play()
         #expect(outside.count("start") == 1 && model.availability["Sting"] == true)
         await refreshed(model)
-        #expect(model.awaitedWorld == nil && outside.count("notify Sting is back") == 0)
+        #expect(model.awaitedWorld == nil && told.isEmpty)
+    }
+
+    @Test func aLaunchThatFindsTheWorldDownWaitsAndThenClearsTheError() async {
+        let model = await opened()
+        outside.available = []
+        await model.play()
+        #expect(model.awaitedWorld == "Sting" && model.phase == .error("Sting isn't available right now."))
+        outside.available = ["Sting"]
+        await refreshed(model)
+        #expect(told == ["notify Sting is back"] && model.phase == .ready)
     }
 
     @Test func nothingIsToldOnceQuittingStarts() async {
         let model = await openedWhileDown()
-        await model.tellWhenBack(true)
         outside.available = ["Sting"]
         outside.duringStatus = { model.isQuitting = true }
         await refreshed(model)
-        #expect(outside.count("notify Sting is back") == 0)
+        #expect(told.isEmpty)
         // Quitting can still be called off.
         outside.duringStatus = {}
         model.isQuitting = false
         await refreshed(model)
-        #expect(outside.count("notify Sting is back") == 1)
+        #expect(told == ["notify Sting is back"])
+    }
+
+    // MARK: Maintenance
+
+    static let everyWorld: Set<String> = ["Grond [EU]", "Sting", "Peregrin [RP]"]
+
+    @Test func losingTheMacsOwnConnectionIsNotAnOutage() async {
+        let model = await opened()
+        outside.isOnline = false
+        for _ in 0..<3 { await refreshed(model) }
+        #expect(model.availability["Sting"] == true && model.awaitedWorld == nil)
+        outside.isOnline = true
+        await refreshed(model)
+        #expect(told.isEmpty && outside.count("ask to notify") == 0)
+    }
+
+    @Test func losingTheConnectionDuringAnOutageIsNotTheWorldComingBack() async {
+        let model = await openedWhileDown()
+        outside.isOnline = false
+        await refreshed(model)
+        #expect(model.awaitedWorld == "Sting" && told.isEmpty)
+    }
+
+    /// Once could be this Mac's connection coming back in the middle of a reading.
+    @Test func statusServersThatStaySilentAreDown() async {
+        let model = await opened()
+        outside.unreadable = Self.everyWorld
+        await refreshed(model)
+        #expect(model.awaitedWorld == nil && model.availability["Sting"] == true)
+        #expect(await watch(model, for: 60) == [60])
+        await model.telling?.value
+        #expect(model.awaitedWorld == "Sting" && model.availability["Sting"] == false)
+        outside.unreadable = []
+        await refreshed(model)
+        #expect(told == ["notify Sting is back"])
+    }
+
+    @Test func silenceMustComeTwiceInARow() async {
+        let model = await opened()
+        for _ in 0..<2 {
+            outside.unreadable = Self.everyWorld
+            await refreshed(model)
+            outside.unreadable = []
+            await refreshed(model)
+            outside.isOnline = false
+            await refreshed(model)
+            outside.isOnline = true
+        }
+        #expect(model.awaitedWorld == nil && told.isEmpty)
+    }
+
+    /// Opened during maintenance: there isn't even a list of worlds yet.
+    @Test(arguments: [true, false]) func openedWhileTheServersAnswerWithAnError(isKnown: Bool) async {
+        if isKnown { outside.iniWorld = "Peregrin" }
+        outside.serverProblem = ServerError(reason: "503")
+        let model = await opened()
+        #expect(model.phase == .offline && model.serversAreDown && model.awaitedWorld != nil)
+        #expect(model.outage?.title == "LOTRO is down" && outside.count("ask to notify") == 1)
+        let seen = await tests.phases(of: model) { await refreshed(model, after: 60) }
+        #expect(seen.isEmpty && told.isEmpty)
+        outside.serverProblem = nil
+        await refreshed(model, after: 60)
+        #expect(told == [isKnown ? "notify Peregrin [RP] is back" : "notify Sting is back"])
+        #expect(model.phase == .ready && !model.serversAreDown && outside.count("ask to notify") == 1)
+        await model.play()
+        #expect(outside.count("start") == 1)
+    }
+
+    @Test func openedWhileTheServersAreSilent() async {
+        outside.serverProblem = URLError(.timedOut)
+        let model = await opened()
+        #expect(model.phase == .offline && !model.serversAreDown && model.awaitedWorld == nil)
+        await refreshed(model, after: 60)
+        #expect(model.serversAreDown && model.awaitedWorld != nil)
+        outside.serverProblem = nil
+        await refreshed(model, after: 60)
+        #expect(told == ["notify Sting is back"] && model.phase == .ready)
+    }
+
+    @Test func openedWithoutAConnectionRecoversQuietly() async {
+        outside.isOnline = false
+        let model = await opened()
+        for _ in 0..<3 { await refreshed(model) }
+        #expect(model.phase == .offline && !model.serversAreDown)
+        outside.isOnline = true
+        await refreshed(model)
+        #expect(model.phase == .ready && told.isEmpty && outside.count("ask to notify") == 0)
+    }
+
+    /// The server list can come back before the worlds do.
+    @Test func theServersComingBackIsNotYetTheWorld() async {
+        outside.serverProblem = ServerError(reason: "503")
+        outside.iniWorld = "Peregrin"
+        let model = await opened()
+        (outside.serverProblem, outside.available) = (nil, [])
+        await refreshed(model)
+        #expect(model.phase == .ready && model.awaitedWorld == "Peregrin [RP]" && told.isEmpty)
+        outside.available = ["Peregrin [RP]"]
+        await refreshed(model)
+        #expect(told == ["notify Peregrin [RP] is back"] && outside.count("ask to notify") == 1)
+    }
+
+    /// What was known before the servers went down says nothing about afterwards.
+    @Test func anOldStatusIsNotTheWorldComingBack() async {
+        let model = await opened()
+        outside.serverProblem = ServerError(reason: "503")
+        await model.open()
+        #expect(model.phase == .offline && model.awaitedWorld == "Sting")
+        (outside.serverProblem, outside.unreadable) = (nil, ["Sting"])
+        await refreshed(model)
+        #expect(model.awaitedWorld == "Sting" && told.isEmpty)
+    }
+
+    @Test func aSilentPatchServerIsTriedAgainOnceTheWorldIsBack() async {
+        outside.results = [.offline, .upToDate]
+        let model = await openedWhileDown()
+        #expect(model.phase == .patchServerSilent && model.awaitedWorld == "Sting")
+        await refreshed(model)
+        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 1)
+        outside.available = ["Sting"]
+        await refreshed(model)
+        #expect(told == ["notify Sting is back"] && model.phase == .ready)
+    }
+
+    @Test func aSilentPatchServerAloneIsLeftToThePerson() async {
+        outside.results = [.offline, .upToDate]
+        let model = await opened()
+        await refreshed(model)
+        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 1 && told.isEmpty)
+    }
+
+    @Test func theServersAreNotAskedWhileQuittingOrTwiceAtOnce() async {
+        outside.serverProblem = ServerError(reason: "503")
+        let model = await opened()
+        model.isQuitting = true
+        await refreshed(model)
+        #expect(outside.count("check servers") == 0)
+        model.isQuitting = false
+        outside.duringServerCheck = {
+            outside.duringServerCheck = {}
+            await refreshed(model)
+        }
+        await refreshed(model)
+        #expect(outside.count("check servers") == 1)
     }
 
     // MARK: The activity log
@@ -297,23 +473,21 @@ import Testing
         func lines() throws -> [String] {
             try String(contentsOf: folder.appending(path: "activity.log"), encoding: .utf8).split(separator: "\n").map { $0.components(separatedBy: "  ").dropFirst().joined(separator: "  ") }
         }
-        let model = await openedWhileDown()
+        let model = await opened()
         let before = try lines().count
         await refreshed(model)
         #expect(try lines().count == before)
-        await model.tellWhenBack(true)
-        await model.tellWhenBack(false)
-        await model.tellWhenBack(true)
-        await refreshed(model)
+        outside.available = ["Peregrin [RP]"]
+        for _ in 0..<3 { await refreshed(model) }
         outside.available = ["Sting"]
         await refreshed(model)
         outside.allowsNotifications = false
         outside.available = []
-        await refreshed(model)
-        await model.tellWhenBack(true)
+        for _ in 0..<3 { await refreshed(model) }
+        model.setTellsWhenBack(false)
         #expect(try lines().dropFirst(before) == [
-            "Waiting for Sting to come back", "Stopped waiting for Sting", "Waiting for Sting to come back",
-            "Sting is available", "Peregrin [RP] is unavailable", "Notification sent: Sting is back",
+            "Sting is unavailable", "Waiting for Sting to come back",
+            "Sting is available", "Peregrin [RP] is unavailable", "Stopped waiting for Sting", "Notification sent: Sting is back",
             "Sting is unavailable", "Waiting for Sting to come back", "Notifications aren't allowed", "Stopped waiting for Sting",
         ])
     }

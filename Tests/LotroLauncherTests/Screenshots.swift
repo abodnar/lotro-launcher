@@ -61,19 +61,36 @@ import Testing
             func draw(_ model: LauncherModel, _ name: String) async throws {
                 try await self.draw(MainView(model: model), appearance, to: folder.appending(path: "world-\(name)-\(appearance == .aqua ? "light" : "dark").png"))
             }
-            let tests = LauncherModelTests()
-            tests.settings.lastWorld = "Peregrin"
-            tests.outside.available = ["Sting"]
-            let model = await tests.opened()
-            try await draw(model, "down")
-            await model.tellWhenBack(true)
-            try await draw(model, "awaited")
-            await model.tellWhenBack(false)
-            tests.outside.allowsNotifications = false
-            await model.tellWhenBack(true)
-            try await draw(model, "refused")
-            tests.outside.unreadable = ["Peregrin [RP]"]
-            try await draw(await tests.opened(), "unknown")
+            func tests() -> LauncherModelTests {
+                let tests = LauncherModelTests()
+                tests.settings.lastWorld = "Peregrin"
+                tests.outside.available = ["Sting"]
+                return tests
+            }
+            func opened(_ tests: LauncherModelTests) async -> LauncherModel {
+                let model = await tests.opened()
+                await model.telling?.value
+                return model
+            }
+            let down = tests()
+            try await draw(await opened(down), "down")
+            down.outside.saved = nil
+            try await draw(await opened(down), "down-signin")
+            let refused = tests()
+            refused.outside.allowsNotifications = false
+            try await draw(await opened(refused), "refused")
+            let off = tests()
+            off.settings.tellsWhenBack = false
+            try await draw(await opened(off), "down-untold")
+            let unknown = tests()
+            unknown.outside.unreadable = ["Peregrin [RP]"]
+            try await draw(await opened(unknown), "unknown")
+            let servers = tests()
+            servers.outside.serverProblem = ServerError(reason: "503")
+            try await draw(await opened(servers), "servers-down")
+            let patching = tests()
+            patching.outside.results = [.offline]
+            try await draw(await opened(patching), "down-patch-silent")
         }
     }
 

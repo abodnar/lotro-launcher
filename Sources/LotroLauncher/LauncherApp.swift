@@ -31,7 +31,7 @@ import SwiftUI
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        Task { await model.refreshWorlds(ifOlderThan: 60) }
+        Task { await model.becameActive() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

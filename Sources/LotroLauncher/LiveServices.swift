@@ -37,8 +37,10 @@ extension LauncherServices {
     static func live(_ install: GameInstall) -> LauncherServices {
         let note: @Sendable (String) -> Void = { ActivityLog.live.note($0) }
         note("Opened: \(versions(install))")
-        let quietHTTP = URLSessionHTTP(), http = NotingHTTP(quietHTTP, note: note), processes = SystemProcessRunner()
+        let plainHTTP = URLSessionHTTP(), http = NotingHTTP(plainHTTP, note: note), processes = SystemProcessRunner()
         let client = ServerClient(http: http)
+        // For what's asked every few minutes. Noting each failure would fill the log.
+        let polling = ServerClient(http: NotingHTTP(plainHTTP, changesOnly: true, note: note))
         let backups = BackupStore(gameFolder: install.gameFolder, storage: folder.appending(path: "Backups"), note: note)
         let pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         let runner = GameRunner(install: install, processes: processes, pause: pause)
@@ -50,8 +52,14 @@ extension LauncherServices {
         return LauncherServices(
             datacenter: { try await client.datacenter() },
             config: { try await client.config(at: $0) },
-            // Read again and again, so noting each failure would fill the log.
-            status: { try await ServerClient(http: quietHTTP).status(of: $0) },
+            status: { try await polling.status(of: $0) },
+            checkServers: { _ = try await polling.config(at: try await polling.datacenter().configURL) },
+            isOnline: {
+                // SSG's website isn't one of the game's servers. Any answer will do.
+                var request = URLRequest(url: URL(string: "https://www.lotro.com/")!)
+                request.httpMethod = "HEAD"
+                return (try? await plainHTTP.send(request)) != nil
+            },
             news: { config in
                 guard let address = config["URL.NewsFeed"]?.replacing("{lang}", with: "en"), let url = URL(string: address) else { return [] }
                 return try parseNews(try await http.send(URLRequest(url: secured(url))).0)

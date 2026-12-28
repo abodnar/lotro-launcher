@@ -105,23 +105,38 @@ struct LauncherLinks: Equatable {
     private(set) var worlds: [World] = []
     /// Whether each world is up. Worlds that couldn't be read yet aren't in it.
     private(set) var availability: [String: Bool] = [:]
-    /// The world that someone wants to be told about once it's back.
+    /// Set while the whole service is down, so that there's no asking about single worlds.
+    private(set) var serversAreDown = false
+    /// What the person is told about once it's back: the chosen world, or all of LOTRO.
     private(set) var awaitedWorld: String? {
         didSet {
-            if let staysAwake { ProcessInfo.processInfo.endActivity(staysAwake) }
-            // Otherwise macOS slows the app down behind other windows, and the news would come late.
-            staysAwake = awaitedWorld.map { _ in ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting for a world") }
+            guard awaitedWorld != oldValue else { return }
+            log?.note(awaitedWorld.map { "Waiting for \($0) to come back" } ?? "Stopped waiting for \(oldValue ?? "")")
+            stayAwakeIfTelling()
         }
     }
-    /// Set when someone wanted to be told, but macOS doesn't allow it.
-    private(set) var notificationsAreOff = false
+    /// Set when macOS doesn't allow telling.
+    private(set) var notificationsAreOff = false { didSet { stayAwakeIfTelling() } }
+    private var willTell: Bool { awaitedWorld != nil && !notificationsAreOff }
+
+    /// What's down, if anything, and what the person can expect.
+    var outage: (title: String, advice: String?)? {
+        guard let name = serversAreDown ? "LOTRO" : selectedWorld.flatMap({ availability[$0.id] == false ? $0.id : nil }) else { return nil }
+        let advice = willTell ? "You'll be told when it's back." : awaitedWorld != nil ? "Notifications are off in System Settings." : nil
+        return ("\(name) is down", advice)
+    }
     private(set) var news: [NewsItem] = []
     private(set) var links = LauncherLinks()
     private(set) var savedUsername: String?
     private(set) var hasBackup = false
     /// Whoever is signed in now, or would be on pressing Play.
     var accountName: String? { signedIn?.username ?? savedUsername }
-    var selectedWorld: World?
+    var selectedWorld: World? {
+        didSet {
+            if let oldValue, oldValue.id != selectedWorld?.id { awaitedWorld = nil }
+            followOutage()
+        }
+    }
     /// Kept here so a failed sign-in doesn't undo what was typed or chosen.
     var signInName = ""
     var remembersPassword = true
@@ -145,9 +160,16 @@ struct LauncherLinks: Equatable {
     @ObservationIgnored private var hasRecovered = false
     @ObservationIgnored private var lastCheck: Date?
     /// The reading of the worlds' status that's going on, if any.
-    @ObservationIgnored private var reading: Task<[String: Bool], Never>?
+    @ObservationIgnored private var reading: Task<Reading, Never>?
+    @ObservationIgnored private var isAskingServers = false
     /// When the last reading started, even if it failed.
     @ObservationIgnored private var lastReading: Date?
+    /// How often in a row nothing answered although this Mac is online.
+    @ObservationIgnored private var silences = 0
+    /// Why the server information couldn't be loaded.
+    @ObservationIgnored private var serverProblem: (any Error)?
+    /// The last question or notification to macOS.
+    @ObservationIgnored private(set) var telling: Task<Void, Never>?
     @ObservationIgnored private var staysAwake: (any NSObjectProtocol)?
     @ObservationIgnored private var stoppedUpdate = false
     /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
@@ -207,7 +229,11 @@ struct LauncherLinks: Equatable {
             phase = .error("The backups couldn't be checked, so nothing was changed. \(Self.message(for: error))")
             return
         }
-        guard isOnline else { phase = .offline; return }
+        guard isOnline else {
+            phase = .offline
+            if let serverProblem { await noteServerProblem(serverProblem, services) }
+            return
+        }
         await check(services)
         await playIfWaiting()
     }
@@ -225,11 +251,13 @@ struct LauncherLinks: Equatable {
     }
 
     private func loadServerInformation(_ services: LauncherServices) async -> Bool {
+        lastReading = services.now()
         do {
             let center = try await services.datacenter()
             let config = try await services.config(center.configURL)
             self.center = center
             self.config = config
+            serversAreDown = false
             worlds = center.worlds
             links = LauncherLinks(config)
             async let latest = try? services.news(config)
@@ -240,6 +268,7 @@ struct LauncherLinks: Equatable {
                 ?? worlds.first { availability[$0.id] == true } ?? worlds.first
             return true
         } catch {
+            serverProblem = error
             log?.note("The server information couldn't be loaded: \(Self.message(for: error))")
             return false
         }
@@ -264,38 +293,78 @@ struct LauncherLinks: Equatable {
 
     // MARK: World status
 
+    private typealias Reading = (found: [String: Bool], isSilent: Bool)
+
     /// Keeps the worlds' status up to date until its task is cancelled.
     func watchWorlds() async {
         while !Task.isCancelled {
-            await refreshWorlds(ifOlderThan: awaitedWorld == nil ? 300 : 60)
+            // A first silence is soon looked at again.
+            await refreshWorlds(ifOlderThan: willTell || silences == 1 ? 60 : 300)
             // There are no services until the game is found.
             let pause = services?.pause ?? { try await Task.sleep(for: $0) }
             guard (try? await pause(.seconds(10))) != nil else { return }
         }
     }
 
-    /// Changes only what's known about the worlds, and only while nothing else is going on.
+    func becameActive() async {
+        // The person may have come from System Settings. macOS asks only once, so this doesn't bother anyone.
+        if awaitedWorld != nil, notificationsAreOff { askToNotify() }
+        await refreshWorlds(ifOlderThan: 60)
+    }
+
+    /// Changes only what's known about the worlds, unless an outage that kept the person from playing is over.
     func refreshWorlds(ifOlderThan age: TimeInterval) async {
-        guard phase.isSettled, !isQuitting, reading == nil, !worlds.isEmpty, let services, let lastReading,
+        guard !isQuitting, reading == nil, !isAskingServers, let services, let lastReading,
               services.now().timeIntervalSince(lastReading) >= age else { return }
+        if phase == .offline { return await askServersAgain(services) }
+        guard phase.isSettled, let world = selectedWorld else { return }
+        let wasDown = availability[world.id] == false
         await readWorlds(services)
+        guard wasDown, availability[world.id] == true, !isQuitting else { return }
+        if phase == .patchServerSilent || phase == .error(Self.unavailable(world)) { await retry() }
+    }
+
+    /// Opens as usual once the servers answer. Until then, nothing in the window moves.
+    private func askServersAgain(_ services: LauncherServices) async {
+        lastReading = services.now()
+        isAskingServers = true
+        var problem: (any Error)?
+        do { try await services.checkServers() } catch { problem = error }
+        if let problem { await noteServerProblem(problem, services) }
+        isAskingServers = false
+        if problem == nil, phase == .offline, !isQuitting { await open() }
+    }
+
+    /// An answer that can't be used means that the servers are down. No answer may also be this Mac's connection.
+    private func noteServerProblem(_ problem: any Error, _ services: LauncherServices) async {
+        if problem is URLError {
+            silences = await services.isOnline() ? silences + 1 : 0
+            guard silences > 1 else { return }
+        }
+        guard phase == .offline, !isQuitting else { return }
+        serversAreDown = true
+        // Whatever was known before says nothing about when they're back.
+        record(Dictionary(uniqueKeysWithValues: worlds.map { ($0.id, false) }))
+        followOutage()
     }
 
     private func readWorlds(_ services: LauncherServices) async {
         dropReading()
         lastReading = services.now()
-        let task = Task { [worlds] in await Self.availability(of: worlds, status: services.status) }
+        let task = Task { [worlds] in
+            let found = await Self.availability(of: worlds, status: services.status)
+            let isSilent = found.isEmpty ? await services.isOnline() : false
+            return Reading(found, isSilent)
+        }
         reading = task
-        let found = await task.value
+        let (found, isSilent) = await task.value
         // Something newer may have taken its place.
         guard reading == task else { return }
         reading = nil
-        record(found)
-        guard let world = awaitedWorld, found[world] == true, !isQuitting else { return }
-        awaitedWorld = nil
-        let title = "\(world) is back"
-        let isSent = await services.notify(title, "You can play there again.")
-        log?.note(isSent ? "Notification sent: \(title)" : "The notification couldn't be sent: \(title)")
+        silences = isSilent ? silences + 1 : 0
+        // Once may only mean that this Mac's connection came back in the middle. By the second time, it was working all along.
+        record(silences > 1 ? Dictionary(uniqueKeysWithValues: worlds.map { ($0.id, false) }) : found)
+        followOutage()
     }
 
     private func dropReading() {
@@ -326,25 +395,53 @@ struct LauncherLinks: Equatable {
         }
     }
 
-    /// Turns telling about the chosen world on or off.
-    func tellWhenBack(_ isOn: Bool) async {
-        guard isOn else { return stopWaiting() }
-        guard let world = selectedWorld?.id, availability[world] == false, world != awaitedWorld, !isQuitting, let services else { return }
-        stopWaiting()
-        notificationsAreOff = false
-        awaitedWorld = world
-        log?.note("Waiting for \(world) to come back")
-        // The person may take a while to answer, and change their mind meanwhile.
-        guard await !services.allowNotifications(), awaitedWorld == world else { return }
-        notificationsAreOff = true
-        log?.note("Notifications aren't allowed")
-        stopWaiting()
+    // MARK: Telling when the chosen world is back
+
+    func setTellsWhenBack(_ isOn: Bool) {
+        settings.tellsWhenBack = isOn
+        followOutage()
     }
 
-    private func stopWaiting() {
-        guard let world = awaitedWorld else { return }
-        awaitedWorld = nil
-        log?.note("Stopped waiting for \(world)")
+    /// Starts waiting when the chosen world is down, and tells when it's back. Safe to call at any time.
+    private func followOutage() {
+        guard !isQuitting else { return }
+        guard settings.tellsWhenBack else { awaitedWorld = nil; return }
+        let isAvailable = serversAreDown ? false : selectedWorld.flatMap { availability[$0.id] }
+        switch isAvailable {
+        case false?:
+            let isNew = awaitedWorld == nil
+            awaitedWorld = selectedWorld?.id ?? "LOTRO"
+            if isNew { askToNotify() }
+        case true? where awaitedWorld != nil:
+            awaitedWorld = nil
+            if let world = selectedWorld { tell("\(world.id) is back") }
+        default: break
+        }
+    }
+
+    /// macOS shows its question only the first time.
+    private func askToNotify() {
+        guard let services else { return }
+        telling = Task {
+            let isAllowed = await services.allowNotifications()
+            if !isAllowed, !notificationsAreOff { log?.note("Notifications aren't allowed") }
+            notificationsAreOff = !isAllowed
+        }
+    }
+
+    private func tell(_ title: String) {
+        guard let services else { return }
+        telling = Task {
+            let isSent = await services.notify(title, "The world is up again.")
+            log?.note(isSent ? "Notification sent: \(title)" : "The notification couldn't be sent: \(title)")
+        }
+    }
+
+    /// macOS slows down apps behind other windows. Checking every minute, and so the notification, would come late.
+    private func stayAwakeIfTelling() {
+        guard willTell != (staysAwake != nil) else { return }
+        if let staysAwake { ProcessInfo.processInfo.endActivity(staysAwake) }
+        staysAwake = willTell ? ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting for a world") : nil
     }
 
     // MARK: Updating
@@ -672,13 +769,14 @@ struct LauncherLinks: Equatable {
             let status = try await services.status(world)
             // This is newer than what a refresh may still bring.
             dropReading()
+            // Whoever is on the way in doesn't need to be told.
+            if status != nil { awaitedWorld = nil }
             record([world.id: status != nil])
+            followOutage()
             guard let status else {
-                phase = .error("\(world.id) isn't available right now.")
+                phase = .error(Self.unavailable(world))
                 return
             }
-            // Whoever is on the way in doesn't need to be told.
-            if awaitedWorld == world.id { stopWaiting() }
             let request = LaunchRequest(config: config, authServer: center.authServer, world: world, status: status, session: session,
                                         subscription: subscription, client: settings.client, resetDisplay: settings.resetDisplayOnce)
             do {
@@ -764,6 +862,8 @@ struct LauncherLinks: Equatable {
         for await value in values { each(value) }
         return try await task.value
     }
+
+    private static func unavailable(_ world: World) -> String { "\(world.id) isn't available right now." }
 
     static func name(of process: GameProcess) -> String {
         switch process {
