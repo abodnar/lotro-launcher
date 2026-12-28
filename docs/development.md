@@ -48,6 +48,7 @@ SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 - States that the model only passes through aren't said, such as being ready just before the game starts.
 - In a queue, VoiceOver says the first place, then the next one each time about half of the line is gone.
 - Other apps' developers report that VoiceOver ignores announcements from an app that isn't in front. Apple's documentation doesn't say.
+- The news is one Tab stop, and the arrow keys go through it. With a stop at every item, SwiftUI orders them by position, including those scrolled out of view, so Tab went from Play to the middle of the list. Check keyboard changes with SSG's real feed, because a short list doesn't show this.
 - `AccessibilityTests` reads the window the way VoiceOver does, but can't tell how it sounds.
 
 ## How updating behaves

@@ -40,25 +40,50 @@ struct MainView: View {
     }
 }
 
+/// Tab stops here once, and the arrow keys go through the items. SwiftUI would stop at every item, starting in the middle of a long list.
 struct NewsView: View {
     let items: [NewsItem]
+    /// The item that Tab stops at.
+    @State private var current: NewsItem.ID?
+    @FocusState private var focused: NewsItem.ID?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if items.isEmpty {
             Text("No news to show").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(items) { item in
-                        Button { openURL(item.link) } label: { row(item) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))")
-                            .accessibilityHint("Opens in your browser")
-                        if item.id != items.last?.id { Divider() }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    // Not a lazy one, which wouldn't have the next item yet.
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            row(item)
+                                .focusable(item.id == (items.contains { $0.id == current } ? current : items.first?.id), interactions: .activate)
+                                .focused($focused, equals: item.id)
+                                .onKeyPress(.space) { openURL(item.link); return .handled }
+                                .onTapGesture { openURL(item.link) }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))")
+                                .accessibilityHint("Opens in your browser")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { openURL(item.link) }
+                            if item.id != items.last?.id { Divider() }
+                        }
                     }
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    guard let index = items.firstIndex(where: { $0.id == focused }) else { return .ignored }
+                    let next = index + (press.key == .upArrow ? -1 : 1)
+                    guard items.indices.contains(next) else { return .handled }
+                    current = items[next].id
+                    // It can take the focus only once it's the current one.
+                    Task {
+                        focused = current
+                        scroller.scrollTo(current)
+                    }
+                    return .handled
+                }
             }
         }
     }

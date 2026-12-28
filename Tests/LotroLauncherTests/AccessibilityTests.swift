@@ -53,6 +53,13 @@ import Testing
         #expect(found == ["Fireworks, \(item.date.formatted(.dateTime.month(.wide).day()))"])
     }
 
+    /// More than fit in the window, as in SSG's feed. Items out of view must be there too, for the arrow keys.
+    @Test func everyNewsItemCanBeReached() async throws {
+        let items = (1...30).map { NewsItem(id: "\($0)", title: "Item \($0)", link: URL(string: "https://www.lotro.com")!, date: .now, summary: "") }
+        let found = try await elements(of: NewsView(items: items).frame(height: 400)).filter { $0.role == "AXButton" && $0.label.hasPrefix("Item") }
+        #expect(found.count == 30)
+    }
+
     @Test func theWorldMenuSaysItsNameOnce() async throws {
         let found = try await elements(of: FooterView(model: await tests.opened()))
         #expect(found.filter { $0.role == "AXPopUpButton" }.map(\.label) == ["World"])
