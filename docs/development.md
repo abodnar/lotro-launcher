@@ -32,7 +32,7 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 ## Passwords and login tickets
 
 - The app can't read a password or a login ticket. `Password` and `Session.ticket` are internal to LotroKit, so the app can only hold them and pass them on.
-- Inside LotroKit, only `LoginClient.swift` reads a password, and only to send it to `gls.lotro.com` or `gls-bullroarer.lotro.com` over HTTPS. The ticket goes only to those servers and to the game's command line, and the game is told to send it only to them.
+- Inside LotroKit, only `LoginClient.swift` reads a password, and only to send it to `gls.lotro.com` or `gls-bullroarer.lotro.com` over HTTPS. The ticket goes only to those servers and to the game's command line. The game sends it to the same servers, and to the world's login server, an address that SSG's status reply gives over HTTPS.
 - Nothing that holds a password or ticket is `Codable`, because encoding it would give the text to anyone. Saved passwords are sealed through `StoredCredentials`, inside LotroKit.
 - `SecretsStayHomeTests` reads the code to keep it that way. It also fails if a new way to reach the network appears. If it fails, look at the change closely before you update the test.
 

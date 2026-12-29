@@ -44,12 +44,23 @@ import Testing
 
     /// Everything goes through `URLSessionHTTP`, `URLSessionDownloader` or the test server's certificate check.
     @Test func connectionsAreMadeInOnlyThreePlaces() {
-        #expect(files(using: /URLSession\s*\(/) == ["LotroKit/Downloader.swift", "LotroKit/ServerClient.swift", "LotroKit/TestServerCertificate.swift"])
+        #expect(files(using: /URLSession\s*\(|URLSession\b[^\n]*\.init\b/) == ["LotroKit/Downloader.swift", "LotroKit/ServerClient.swift", "LotroKit/TestServerCertificate.swift"])
     }
 
     @Test func noOtherWayToReachTheNetwork() {
-        let other = /URLSession\.shared|URLSession\s*=\s*\.shared|import\s+Network|NWConnection|NSURLConnection|CFStream|CFSocket|CFHTTPMessage|\bsocket\s*\(|\bconnect\s*\(|dlopen|NSClassFromString|@testable|unsafeBitCast|unsafeDowncast|withUnsafeBytes\s*\(\s*of|withUnsafe(Mutable)?Pointer\s*\(\s*to|Mirror\s*\(\s*reflecting/
+        let other = /URLSession\.shared|URLSession\s*=\s*\.shared|import\s+Network|NWConnection|NSURLConnection|CFStream|CFSocket|CFHTTPMessage|\bsocket\s*\(|\bconnect\s*\(|dlopen|NSClassFromString|@testable|unsafeBitCast|unsafeDowncast|withUnsafe(Mutable)?Bytes\s*\(\s*of|withUnsafe(Mutable)?Pointer\s*\(\s*to|storeBytes|bytes:\s*&|Pointer\s*\(\s*&|Mirror\s*\(\s*reflecting/
         #expect(files(using: other) == [])
+    }
+
+    /// The app can only hold a password or ticket, so it has no use for memory tricks that could read one anyway.
+    /// LotroKit reads files with them, but can read a password directly, which the rules above limit.
+    @Test func theAppUsesNoUnsafeCode() {
+        let app = Self.files.filter { !$0.key.hasPrefix("LotroKit/") }
+        #expect(app.count > 10)
+        // Passing `&value` to a C function hands it the value's memory. This one only fills in how much time the probe used.
+        let allowed = ["getrusage(RUSAGE_SELF, &usage)"]
+        let found = app.filter { file in allowed.reduce(file.value) { $0.replacing($1, with: "") }.contains(/[Uu]nsafe|&\s*[a-z]\w*\s*[,)]/) }
+        #expect(found.keys.sorted() == [])
     }
 
     /// Requests that carry something are only sent to SSG's login servers.
