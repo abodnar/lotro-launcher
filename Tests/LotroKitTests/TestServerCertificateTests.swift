@@ -98,7 +98,7 @@ final class CertificateMaker: Sendable {
             (process.standardOutput, process.standardError, process.standardInput) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
             try process.run()
             (self.process, address) = (process, URL(string: "https://localhost:\(port)/")!)
-            for _ in 0..<200 where !isListening(port) { try await Task.sleep(for: .milliseconds(20)) }
+            _ = try await eventually { isListening(port) }
         }
 
         deinit { process.terminate() }
