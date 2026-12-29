@@ -132,12 +132,7 @@ private struct ReadyView: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("World", selection: Binding { model.chosenWorld } set: { choose($0) }) {
-                    ForEach(model.worlds) { name($0.id, isUp: model.availability[$0.id] != false) }
-                    Divider()
-                    name(BullroarerWatch.name, isUp: isBullroarerUp).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
-                }
-                .labelsHidden().frame(width: 220)
+                WorldPicker(model: model).labelsHidden().frame(width: 220)
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
                         Label(problem.message.shown, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).helpTag(problem.message)
@@ -159,6 +154,36 @@ private struct ReadyView: View {
         .onAppear { isPlayFocused = true }
     }
 
+    private var isAvailable: Bool? { model.isChosenWorldUp }
+
+    private var color: Color {
+        switch isAvailable {
+        case true?: .green
+        case false?: .orange
+        case nil: .gray
+        }
+    }
+
+    private var status: Message {
+        if let outage = model.outage, outage.advice != nil { return outage.line }
+        let world: Message = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
+        let game: Message = model.phase == .checking ? "Checking for updates…" : "Game is up to date."
+        return "\(world) \(game)"
+    }
+}
+
+/// Apart from `ReadyView` so that tests can read its items on every version of macOS.
+struct WorldPicker: View {
+    let model: LauncherModel
+
+    var body: some View {
+        Picker("World", selection: Binding { model.chosenWorld } set: { choose($0) }) {
+            ForEach(model.worlds) { name($0.id, isUp: model.availability[$0.id] != false) }
+            Divider()
+            name(BullroarerWatch.name, isUp: isBullroarerUp).selectionDisabled(!model.isBullroarer && !model.canChooseBullroarer)
+        }
+    }
+
     /// It can't be chosen before the normal game is checked, so until then it counts as being checked as well.
     private var isBullroarerUp: Bool? {
         model.phase == .checking && !model.isBullroarer && model.bullroarer.isUp == true ? nil : model.bullroarer.isUp
@@ -177,23 +202,6 @@ private struct ReadyView: View {
     private func choose(_ world: String?) {
         guard let world, world != model.chosenWorld else { return }
         Task { await model.chooseWorld(world) }
-    }
-
-    private var isAvailable: Bool? { model.isChosenWorldUp }
-
-    private var color: Color {
-        switch isAvailable {
-        case true?: .green
-        case false?: .orange
-        case nil: .gray
-        }
-    }
-
-    private var status: Message {
-        if let outage = model.outage, outage.advice != nil { return outage.line }
-        let world: Message = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
-        let game: Message = model.phase == .checking ? "Checking for updates…" : "Game is up to date."
-        return "\(world) \(game)"
     }
 }
 

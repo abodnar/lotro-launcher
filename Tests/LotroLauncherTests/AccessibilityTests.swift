@@ -6,7 +6,7 @@ import Testing
 
 /// What VoiceOver finds in the window.
 @MainActor @Suite struct AccessibilityTests {
-    struct Element { let role, label, value, hint: String }
+    struct Element { let role, label, title, value, hint: String }
 
     let tests = LauncherModelTests()
 
@@ -24,8 +24,8 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
         func read(_ element: AnyObject) -> [Element] {
             func ask(_ name: String) -> Any? { element.responds(to: NSSelectorFromString(name)) ? element.perform(NSSelectorFromString(name))?.takeUnretainedValue() : nil }
-            func text(_ name: String) -> String { ask(name).map { "\($0)" } ?? "" }
-            let own = Element(role: text("accessibilityRole"), label: text("accessibilityLabel"), value: text("accessibilityValue"), hint: text("accessibilityHelp"))
+            func text(_ name: String) -> String { ask(name).map { ($0 as? NSAttributedString)?.string ?? "\($0)" } ?? "" }
+            let own = Element(role: text("accessibilityRole"), label: text("accessibilityLabel"), title: text("accessibilityTitle"), value: text("accessibilityValue"), hint: text("accessibilityHelp"))
             return [own] + (ask("accessibilityChildren") as? [AnyObject] ?? []).flatMap(read)
         }
         return read(host)
@@ -82,7 +82,8 @@ import Testing
 
     @Test func theAccountMenuSaysWhatItIs() async throws {
         let found = try await elements(of: MainView(model: await tests.opened()))
-        #expect(found.contains { $0.label == "Account: me" })
+        // macOS 27 gives it as a title.
+        #expect(found.contains { [$0.label, $0.title].contains("Account: me") })
     }
 
     @Test func theWorldMenuSaysItsNameOnce() async throws {

@@ -532,25 +532,15 @@ final class TestServer: @unchecked Sendable {
 
     // MARK: The window
 
-    /// The items of the real menu.
-    func worldMenu(_ model: LauncherModel) async throws -> [NSMenuItem] {
-        await TestWindow.waitForTurn()
-        defer { TestWindow.isOpen = false }
-        let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 600, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: FooterView(model: model))
-        window.orderBack(nil)
-        defer { window.close() }
-        try await Task.sleep(for: .milliseconds(150))
-        func find(_ view: NSView) -> NSPopUpButton? { view as? NSPopUpButton ?? view.subviews.lazy.compactMap(find).first }
-        let menu = try #require(window.contentView.flatMap(find)?.menu)
-        menu.delegate?.menuNeedsUpdate?(menu)
+    func worldMenu(_ model: LauncherModel) -> [NSMenuItem] {
+        let menu = NSHostingMenu(rootView: WorldPicker(model: model).labelsHidden().pickerStyle(.inline))
         menu.update()
-        return menu.items
+        // On its own, a list like this has a line above and below.
+        return Array(menu.items.trimmingPrefix(while: \.isSeparatorItem).reversed().trimmingPrefix(while: \.isSeparatorItem).reversed())
     }
 
     @Test func theMenuSaysThatItIsStillBeingChecked() async throws {
-        let item = try #require(try await worldMenu(await tests.opened()).last)
+        let item = try #require(worldMenu(await tests.opened()).last)
         #expect(item.title == "Bullroarer (checking…)" && !item.isEnabled)
     }
 
@@ -558,11 +548,11 @@ final class TestServer: @unchecked Sendable {
     @Test func theMenuSaysWhyItCannotBeChosenYet() async throws {
         let model = await opened()
         model.show(.checking)
-        let item = try #require(try await worldMenu(model).last)
+        let item = try #require(worldMenu(model).last)
         #expect(item.title == "Bullroarer (checking…)" && !item.isEnabled)
         #expect(try await hasSpinner(model))
         model.show(.ready)
-        #expect(try await worldMenu(model).last?.title == "Bullroarer")
+        #expect(worldMenu(model).last?.title == "Bullroarer")
         #expect(try await !hasSpinner(model))
     }
 
@@ -581,12 +571,12 @@ final class TestServer: @unchecked Sendable {
 
     @Test func itStandsApartAtTheEndOfTheWorldMenu() async throws {
         let model = await opened()
-        let items = try await worldMenu(model)
+        let items = worldMenu(model)
         #expect(items.map { $0.isSeparatorItem ? "-" : $0.title } == ["Grond [EU] (unavailable)", "Sting", "Peregrin [RP]", "-", "Bullroarer"])
         #expect(items.last?.isEnabled == true)
         server.look = { false }
         await model.lookAtBullroarer(ifOlderThan: 0)
-        let closed = try #require(try await worldMenu(model).last)
+        let closed = try #require(worldMenu(model).last)
         #expect(closed.title == "Bullroarer (unavailable)" && !closed.isEnabled)
     }
 
