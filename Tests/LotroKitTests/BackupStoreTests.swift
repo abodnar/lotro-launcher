@@ -417,6 +417,29 @@ import Testing
         try FileManager.default.moveItem(at: copy, to: folder)
     }
 
+    /// Closing the lock file twice would close whatever file was opened in between, and writes meant for that one could end up in another.
+    @Test func aLockThatIsTakenClosesNoOtherFile() async throws {
+        let lock = try store.lock(), store = store, file = folder.url.appending(path: "other")
+        try Data().write(to: file)
+        let wrong = await withTaskGroup(of: Int.self) { group in
+            for _ in 0..<2 {
+                group.addTask {
+                    for _ in 0..<20_000 { _ = try? store.lock() }
+                    return 0
+                }
+                group.addTask {
+                    (0..<20_000).count { _ in
+                        let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+                        return close(descriptor) != 0
+                    }
+                }
+            }
+            return await group.reduce(0, +)
+        }
+        withExtendedLifetime(lock) {}
+        #expect(wrong == 0)
+    }
+
     /// A program being started has copies of this app's open files for a moment.
     @Test func aCopyOfTheLockFileDoesNotKeepItLocked() throws {
         var lock: BackupLock? = try store.lock()

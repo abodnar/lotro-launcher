@@ -329,10 +329,8 @@ public final class BackupLock: Sendable {
         // Closed on exec, so a program the app starts can't go on holding it.
         descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw BackupError.system(Message(errno: errno)) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            close(descriptor)
-            throw BackupError.busy
-        }
+        // `deinit` closes the file even if this throws. Closing it here as well could close another file that was opened in between.
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw BackupError.busy }
     }
 
     deinit {
