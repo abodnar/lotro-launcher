@@ -185,7 +185,8 @@ import Testing
         try store.record(.failed)
         try store.expire(now: start.addingTimeInterval(30 * 86400))
         let state = try store.current()
-        #expect(state.kept != nil && state.pending != nil)
+        #expect(backup(state.kept) == "v1" && backup(state.pending) == "v2")
+        #expect(try folders().count == 2)
     }
 
     @Test func aFailedCloneChangesNothing() throws {

@@ -23,13 +23,16 @@ public struct GameRunner: Sendable {
         guard let template = config["GameClient.WIN32.ArgTemplate"], let login = status.loginServers.first else {
             throw ServerError(reason: "The game's start settings are missing.")
         }
+        // The game sends the ticket here, so it has to be one of SSG's login servers too.
+        // It also goes to the world's own login server, `{LOGIN}`. That's an address and port from SSG's status reply, which came over HTTPS from lotro.com.
+        let ticketServer = try loginServer(config["GameClient.Arg.authserverurl"].flatMap(URL.init(string:)) ?? authServer)
         let values = [
             "{SUBSCRIPTION}": subscription.id,
             "{LOGIN}": login,
             "{GLS}": session.ticket,
             "{CHAT}": world.chatServer,
             "{LANG}": language.gameName,
-            "{AUTHSERVERURL}": config["GameClient.Arg.authserverurl"] ?? authServer.absoluteString,
+            "{AUTHSERVERURL}": ticketServer.absoluteString,
             "{GLSTICKETLIFETIME}": config["GameClient.Arg.glsticketlifetime"] ?? "21600",
         ]
         // Split first, so a value containing a space stays one argument.

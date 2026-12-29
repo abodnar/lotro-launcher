@@ -118,10 +118,11 @@ import Testing
     }
 
     @Test func aServerThatHangsDoesNotHoldUpAHealthyGame() async {
-        server.beforePiece = { _, _ in try await Task.sleep(for: .seconds(60)) }
+        // An hour, so that even a very busy test machine finishes long before the server would answer.
+        server.beforePiece = { _, _ in try await Task.sleep(for: .seconds(3600)) }
         let clock = ContinuousClock(), start = clock.now
         #expect(await data(patience: .milliseconds(200)).missing(.english, config) == [])
-        #expect(clock.now - start < .seconds(30))
+        #expect(clock.now - start < .seconds(60))
     }
 
     @Test func highresFilesCountOnlyIfEveryoneGetsThemOrTheyWereThere() async throws {

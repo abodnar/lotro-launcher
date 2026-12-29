@@ -216,6 +216,15 @@ final class FakePatcher: ProcessRunner, @unchecked Sendable {
         #expect(try String(contentsOf: game.appending(path: "data"), encoding: .utf8) == "v1")
     }
 
+    @Test func anOldBackupIsLetGo() async throws {
+        let game = game, updater = updater(FakePatcher([Self.changes]) { _ in try? Data("v2".utf8).write(to: game.appending(path: "data")) })
+        _ = try await updater.update { _ in }
+        try updater.expireBackup(now: .now.addingTimeInterval(86400))
+        #expect(try backups.current().kept != nil)
+        try updater.expireBackup(now: .now.addingTimeInterval(8 * 86400))
+        #expect(try backups.current() == .init())
+    }
+
     func good(_ record: BackupStore.Record?) -> String? {
         record.flatMap { try? String(contentsOf: backups.location(of: $0).appending(path: "data"), encoding: .utf8) }
     }

@@ -91,14 +91,21 @@ final class CertificateMaker: Sendable {
 
         init(_ name: String, key: String, in folder: TemporaryFolder) async throws {
             self.folder = folder
-            let port = try freePort(), process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/openssl")
-            process.arguments = ["s_server", "-accept", "\(port)", "-cert", "\(name).pem", "-key", "\(key).key", "-CAfile", "\(name)-authority.pem", "-www", "-quiet"]
-            process.currentDirectoryURL = folder.url
-            (process.standardOutput, process.standardError, process.standardInput) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
-            try process.run()
-            (self.process, address) = (process, URL(string: "https://localhost:\(port)/")!)
-            for _ in 0..<200 where !isListening(port) { try await Task.sleep(for: .milliseconds(20)) }
+            // Another test can take the free port before openssl does. Then openssl ends, and another port is tried.
+            for _ in 0..<10 {
+                let port = try freePort(), process = Process()
+                process.executableURL = URL(filePath: "/usr/bin/openssl")
+                process.arguments = ["s_server", "-accept", "\(port)", "-cert", "\(name).pem", "-key", "\(key).key", "-CAfile", "\(name)-authority.pem", "-www", "-quiet"]
+                process.currentDirectoryURL = folder.url
+                (process.standardOutput, process.standardError, process.standardInput) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+                try process.run()
+                if try await eventually({ isListening(port) || !process.isRunning }), process.isRunning {
+                    (self.process, address) = (process, URL(string: "https://localhost:\(port)/")!)
+                    return
+                }
+                process.terminate()
+            }
+            throw ServerError(reason: "openssl didn't start listening.")
         }
 
         deinit { process.terminate() }

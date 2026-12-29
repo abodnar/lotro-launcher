@@ -120,12 +120,13 @@ import Testing
         let delegate = RedirectGuard()
         let response = HTTPURLResponse(url: URL(string: "https://gls.lotro.com")!, statusCode: 307, httpVersion: nil, headerFields: nil)!
         let next = URLRequest(url: URL(string: "https://elsewhere.com")!)
+        // A place that a GET may go on to, so only the method can be why a POST doesn't.
+        let moved = URLRequest(url: URL(string: "http://www.lotro.com/new")!)
         var post = URLRequest(url: URL(string: "https://gls.lotro.com")!)
         post.httpMethod = "POST"
         let session = URLSession(configuration: .ephemeral)
-        #expect(await delegate.urlSession(session, task: session.dataTask(with: post), willPerformHTTPRedirection: response, newRequest: next) == nil)
+        #expect(await delegate.urlSession(session, task: session.dataTask(with: post), willPerformHTTPRedirection: response, newRequest: moved) == nil)
         let get = URLRequest(url: URL(string: "https://gls.lotro.com")!)
-        let moved = URLRequest(url: URL(string: "http://www.lotro.com/new")!)
         #expect(await delegate.urlSession(session, task: session.dataTask(with: get), willPerformHTTPRedirection: response, newRequest: moved)?.url?.absoluteString == "https://www.lotro.com/new")
         #expect(await delegate.urlSession(session, task: session.dataTask(with: get), willPerformHTTPRedirection: response, newRequest: next) == nil)
     }

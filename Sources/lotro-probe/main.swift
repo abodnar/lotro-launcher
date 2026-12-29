@@ -10,7 +10,8 @@ struct ProbeError: Error, CustomStringConvertible { let description: String }
 /// Prints the shape of login and queue replies: element names, and values only where they're known to be harmless.
 struct ShapePrinter: HTTP {
     let base = URLSessionHTTP()
-    var hidden: [String] = []
+    /// Used only to take secrets out of what's printed. Nothing is written to it.
+    let hidden: ActivityLog
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await base.send(request)
@@ -32,7 +33,7 @@ struct ShapePrinter: HTTP {
         if children.isEmpty {
             let isNumber = text.wholeMatch(of: /(0x[0-9A-Fa-f]{1,8}|\d{1,8})/) != nil
             if isNumber || ["faultcode", "faultstring", "faultactor", "result"].contains(name) {
-                line += ": " + hidden.filter { !$0.isEmpty }.reduce(text) { $0.replacingOccurrences(of: $1, with: "[hidden]", options: .caseInsensitive) }
+                line += ": " + hidden.clean(text)
             } else {
                 line += text.isEmpty ? " (empty)" : " (\(text.count) characters, hidden)"
             }
@@ -49,10 +50,18 @@ func ask(_ prompt: String) throws -> String {
     return line
 }
 
-func credentials() throws -> (String, String) {
+func credentials() throws -> (String, Password) {
     let username = try ask("LOTRO username:")
     guard let raw = getpass("Password (not shown): ") else { throw ProbeError(description: "No password entered.") }
-    return (username, String(cString: raw))
+    return (username, Password(String(cString: raw)))
+}
+
+/// Takes the username and password out of printed text. It's an activity log that nothing is written to.
+func secrets(_ username: String, _ password: Password) -> ActivityLog {
+    let log = ActivityLog(folder: URL.temporaryDirectory.appending(path: "lotro-probe-unused"))
+    log.hide([username])
+    log.hide(password)
+    return log
 }
 
 func findGame() throws -> GameInstall {
@@ -74,7 +83,7 @@ func play() async throws {
     let world = try chosenWorld(center.worlds)
     guard let status = try await client.status(of: world) else { throw ProbeError(description: "\(world.id) is unavailable.") }
     let (username, password) = try credentials()
-    let http = ShapePrinter(hidden: [username, password])
+    let hidden = secrets(username, password), http = ShapePrinter(hidden: hidden)
 
     print("Signing in…")
     let session = try await LoginClient(http: http).login(server: center.authServer, username: username, password: password)
@@ -116,8 +125,8 @@ func play() async throws {
         try await Task.sleep(for: .seconds(1))
     }
     print(process.isRunning ? "CrossOver's script is still running." : "CrossOver's script exited with code \(process.terminationStatus).")
-    let secrets = [session.ticket, subscription.id, username, password]
-    let text = secrets.reduce(String(decoding: try Data(contentsOf: log), as: UTF8.self)) { $0.replacingOccurrences(of: $1, with: "[hidden]") }
+    hidden.hide(session)
+    let text = hidden.clean(String(decoding: try Data(contentsOf: log), as: UTF8.self))
     print("CrossOver output:\n" + text.split(separator: "\n").suffix(15).map { "  " + $0.prefix(200) }.joined(separator: "\n"))
     print(last == .game ? "The game is running. This tool is done; the game should stay open." : "The game isn't running.")
 }
@@ -425,7 +434,7 @@ do {
         let center = try await ServerClient(http: URLSessionHTTP()).datacenter()
         let (username, password) = try credentials()
         do {
-            let session = try await LoginClient(http: ShapePrinter(hidden: [username, password])).login(server: center.authServer, username: username, password: password)
+            let session = try await LoginClient(http: ShapePrinter(hidden: secrets(username, password))).login(server: center.authServer, username: username, password: password)
             print("Signed in. LOTRO subscriptions: \(session.subscriptions.count)")
         } catch LoginError.rejected { print("Rejected, as shown above.") }
     case "loading-screens":
@@ -457,7 +466,7 @@ do {
         let center = try await timed("worlds") { try await client.datacenter() }
         let config = try await timed("settings") { try await client.config(at: center.configURL) }
         for world in center.worlds { _ = await timed("  \(world.id)") { try? await client.status(of: world) } }
-        _ = try await timed("news") { try await URLSession.shared.data(from: URL(string: config["URL.NewsFeed"]!.replacing("{lang}", with: "en"))!) }
+        _ = try await timed("news") { try await URLSessionHTTP().send(URLRequest(url: URL(string: config["URL.NewsFeed"]!.replacing("{lang}", with: "en"))!)) }
         _ = try await timed("running programs") { try SystemProcessRunner().gameProcess() }
     case "play": try await play()
     case "touchid":

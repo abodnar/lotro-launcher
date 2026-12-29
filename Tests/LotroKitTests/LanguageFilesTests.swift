@@ -20,7 +20,7 @@ final class FakeDownloads: Downloader, @unchecked Sendable {
     func requests(for name: String) -> [URLRequest] { requests.filter { $0.url!.lastPathComponent == name } }
     var mostAtOnce: Int { lock.withLock { most } }
 
-    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, DownloadContent) {
         let name = request.url!.lastPathComponent
         let (content, limit) = lock.withLock { () -> (Data?, Int?) in
             asked.append(request)
@@ -35,20 +35,21 @@ final class FakeDownloads: Downloader, @unchecked Sendable {
         let code = content == nil ? 404 : status ?? (from > 0 ? 206 : 200), body = content?.dropFirst(from) ?? Data()
         let headers = from > 0 ? ["Content-Range": "bytes \(from)-\((content?.count ?? 1) - 1)/\(content?.count ?? 0)"] : [:]
         let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: headers)!
-        return (response, AsyncThrowingStream { stream in
-            let sending = Task { [beforePiece] in
-                defer { self.lock.withLock { self.active -= 1 } }
-                var sent = 0, rest = body
-                while !rest.isEmpty {
-                    do { try await beforePiece(name, from + sent) } catch { return stream.finish(throwing: error) }
-                    if let limit, sent >= limit { return stream.finish(throwing: URLError(.networkConnectionLost)) }
-                    stream.yield(Data(rest.prefix(4)))
-                    (sent, rest) = (sent + 4, rest.dropFirst(4))
-                }
-                stream.finish()
+        let (pieces, stream) = AsyncThrowingStream.makeStream(of: Data.self)
+        let sending = Task { [beforePiece] in
+            defer { self.lock.withLock { self.active -= 1 } }
+            var sent = 0, rest = body
+            while !rest.isEmpty {
+                do { try await beforePiece(name, from + sent) } catch { return stream.finish(throwing: error) }
+                if let limit, sent >= limit { return stream.finish(throwing: URLError(.networkConnectionLost)) }
+                stream.yield(Data(rest.prefix(4)))
+                (sent, rest) = (sent + 4, rest.dropFirst(4))
             }
-            stream.onTermination = { _ in sending.cancel() }
-        })
+            stream.finish()
+        }
+        stream.onTermination = { _ in sending.cancel() }
+        // As with `URLSessionDownloader`, reading that ends for any reason ends the download.
+        return (response, DownloadContent(pieces) { sending.cancel() })
     }
 }
 

@@ -2,14 +2,48 @@ import Foundation
 
 /// For files too big to keep in memory.
 public protocol Downloader: Sendable {
-    /// Cancelling the task that reads the content ends the download.
-    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>)
+    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, DownloadContent)
+}
+
+/// What a download sends, as it arrives. However reading it ends, the download ends too: after the last piece, on an error,
+/// at a `break` or `throw` in the loop, when the reading task is cancelled, or when the content is let go of without being read.
+/// Nothing goes on arriving that nobody reads.
+public struct DownloadContent: AsyncSequence, Sendable {
+    public typealias Element = Data
+    private let stream: AsyncThrowingStream<Data, any Error>
+    private let end: @Sendable () -> Void
+    /// Ends the download once every copy of the content and every loop over it is gone, even if none of them was read.
+    private let unread: Ending
+
+    public init(_ stream: AsyncThrowingStream<Data, any Error>, onEnd end: @escaping @Sendable () -> Void = {}) {
+        self.stream = stream
+        self.end = end
+        unread = Ending(end)
+    }
+
+    /// Each loop also ends the download when it's left, even while the content is kept.
+    /// It holds `unread` too, because the content itself may be let go of as soon as the loop starts.
+    public func makeAsyncIterator() -> Iterator { Iterator(base: stream.makeAsyncIterator(), ending: Ending(end), unread: unread) }
+
+    public struct Iterator: AsyncIteratorProtocol {
+        var base: AsyncThrowingStream<Data, any Error>.Iterator
+        /// Lives as long as the loop that reads, wherever it leaves.
+        let ending: Ending
+        let unread: Ending
+        public mutating func next() async throws -> Data? { try await base.next() }
+    }
+
+    final class Ending: Sendable {
+        private let end: @Sendable () -> Void
+        init(_ end: @escaping @Sendable () -> Void) { self.end = end }
+        deinit { end() }
+    }
 }
 
 public struct URLSessionDownloader: Downloader {
     public init() {}
 
-    public func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+    public func open(_ request: URLRequest) async throws -> (HTTPURLResponse, DownloadContent) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -26,7 +60,7 @@ public struct URLSessionDownloader: Downloader {
                 task.resume()
             }
         } onCancel: { task.cancel() }
-        return (response, content)
+        return (response, DownloadContent(content) { task.cancel() })
     }
 
     /// `waiting` is set before the task starts, and after that is used only on the session's own queue.
