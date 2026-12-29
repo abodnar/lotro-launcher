@@ -2,14 +2,41 @@ import Foundation
 
 /// For files too big to keep in memory.
 public protocol Downloader: Sendable {
-    /// Cancelling the task that reads the content ends the download.
-    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>)
+    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, DownloadContent)
+}
+
+/// What a download sends, as it arrives. However reading it ends, the download ends too: after the last piece, on an error,
+/// at a `break` or `throw` in the loop, or when the reading task is cancelled. Nothing goes on arriving that nobody reads.
+public struct DownloadContent: AsyncSequence, Sendable {
+    public typealias Element = Data
+    private let stream: AsyncThrowingStream<Data, any Error>
+    private let end: @Sendable () -> Void
+
+    public init(_ stream: AsyncThrowingStream<Data, any Error>, onEnd end: @escaping @Sendable () -> Void = {}) {
+        self.stream = stream
+        self.end = end
+    }
+
+    public func makeAsyncIterator() -> Iterator { Iterator(base: stream.makeAsyncIterator(), ending: Ending(end)) }
+
+    public struct Iterator: AsyncIteratorProtocol {
+        var base: AsyncThrowingStream<Data, any Error>.Iterator
+        /// Lives as long as the loop that reads, wherever it leaves.
+        let ending: Ending
+        public mutating func next() async throws -> Data? { try await base.next() }
+    }
+
+    final class Ending: Sendable {
+        private let end: @Sendable () -> Void
+        init(_ end: @escaping @Sendable () -> Void) { self.end = end }
+        deinit { end() }
+    }
 }
 
 public struct URLSessionDownloader: Downloader {
     public init() {}
 
-    public func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+    public func open(_ request: URLRequest) async throws -> (HTTPURLResponse, DownloadContent) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -26,7 +53,7 @@ public struct URLSessionDownloader: Downloader {
                 task.resume()
             }
         } onCancel: { task.cancel() }
-        return (response, content)
+        return (response, DownloadContent(content) { task.cancel() })
     }
 
     /// `waiting` is set before the task starts, and after that is used only on the session's own queue.

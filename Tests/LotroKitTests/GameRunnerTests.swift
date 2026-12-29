@@ -65,6 +65,19 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         #expect(try await !arguments().contains("--safe"))
     }
 
+    @Test func withoutATemplateOrALoginServerNothingStarts() async throws {
+        let world = World(id: "Peregrin [RP]", statusURL: URL(string: "https://gls.lotro.com/s")!, chatServer: "c")
+        func arguments(_ config: LauncherConfig, loginServers: [String]) throws -> [String] {
+            try runner().0.arguments(config: config, authServer: URL(string: "https://gls.lotro.com/auth")!, world: world,
+                                     status: WorldStatus(loginServers: loginServers, queueURLs: [], nowServing: 0), session: session,
+                                     subscription: subscription, language: .english, client: .x64, resetDisplay: false)
+        }
+        let template = LauncherConfig(["GameClient.WIN32.ArgTemplate": "-a {SUBSCRIPTION} -h {LOGIN}"])
+        #expect(try arguments(template, loginServers: ["1:9000"]).suffix(4) == ["-a", "SUB 1", "-h", "1:9000"])
+        #expect(throws: ServerError.self) { try arguments(LauncherConfig([:]), loginServers: ["1:9000"]) }
+        #expect(throws: ServerError.self) { try arguments(template, loginServers: []) }
+    }
+
     @Test func anUnknownPlaceholderIsRefused() async throws {
         await #expect(throws: (any Error).self) { try await arguments(template: "-a {SUBSCRIPTION} --new {SOMETHING}") }
     }
@@ -141,12 +154,55 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
     @Test func cancellingLeavesTheProcessRunning() async throws {
         let folder = try TemporaryFolder()
         let marker = folder.url.appending(path: "finished")
-        let stream = SystemProcessRunner().run(URL(filePath: "/bin/sh"), ["-c", "echo started; sleep 1; touch finished"], directory: folder.url, log: folder.url.appending(path: "run.log"))
-        let task = Task { for try await _ in stream { break } }
-        try await task.value
+        let stream = SystemProcessRunner().run(URL(filePath: "/bin/sh"), ["-c", "echo started; while [ ! -e go ]; do sleep 0.05; done; touch finished"], directory: folder.url, log: folder.url.appending(path: "run.log"))
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        let task = Task { for try await _ in stream { signal.yield() } }
+        for await _ in started { break }
         task.cancel()
-        try await Task.sleep(for: .seconds(2))
+        // Reading ends while the process is still waiting to be told to go on.
+        try await task.value
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        try Data().write(to: folder.url.appending(path: "go"))
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path) { try await Task.sleep(for: .milliseconds(50)) }
         #expect(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test func aDetachedProgramRunsInItsFolderWithoutBeingWaitedFor() async throws {
+        let folder = try TemporaryFolder(), marker = folder.url.appending(path: "finished")
+        let clock = ContinuousClock(), start = clock.now
+        try SystemProcessRunner().startDetached(URL(filePath: "/bin/sh"), ["-c", "sleep 0.5; pwd > finished"], directory: folder.url)
+        #expect(clock.now - start < .milliseconds(400))
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(try String(contentsOf: marker, encoding: .utf8).contains(folder.url.lastPathComponent))
+    }
+
+    /// With the real list of running programs: a harmless process that looks like the patcher in `ps`, and holds the log open as the patcher does.
+    @Test func findsAndStopsOnlyItsOwnPatcher() throws {
+        let folder = try TemporaryFolder(), log = folder.url.appending(path: "patcher.log"), other = folder.url.appending(path: "other.log")
+        try Data().write(to: log)
+        try Data().write(to: other)
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/bash")
+        process.arguments = ["-c", #"exec -a 'C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015' /bin/sleep 30"#]
+        process.standardOutput = try FileHandle(forWritingTo: log)
+        try process.run()
+        defer { process.terminate() }
+        let runner = SystemProcessRunner()
+        // Wait until `exec` has replaced the shell.
+        for _ in 0..<100 {
+            if try runner.hasPatcher(writingTo: log, startedBefore: .now) { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        #expect(try runner.hasPatcher(writingTo: log, startedBefore: .now))
+        #expect(try !runner.hasPatcher(writingTo: other, startedBefore: .now))
+        #expect(try !runner.hasPatcher(writingTo: log, startedBefore: .now.addingTimeInterval(-3600)), "It wasn't running an hour ago")
+        #expect(try !runner.stopPatcher(writingTo: other, startedBefore: .now))
+        #expect(process.isRunning)
+        #expect(try runner.stopPatcher(writingTo: log, startedBefore: .now))
+        process.waitUntilExit()
+        #expect(process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGTERM)
+        #expect(try !runner.hasPatcher(writingTo: log, startedBefore: .now))
     }
 
     @Test func aMissingProgramThrows() async throws {
