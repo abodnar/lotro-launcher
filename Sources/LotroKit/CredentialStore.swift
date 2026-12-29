@@ -3,7 +3,7 @@ import Foundation
 import LocalAuthentication
 import Security
 
-public struct Credentials: Sendable, Equatable, Codable {
+public struct Credentials: Sendable, Equatable {
     public let username: String
     public let password: Password
     public init(username: String, password: Password) { self.username = username; self.password = password }
@@ -51,7 +51,7 @@ enum SealedCredentials {
     static func seal(_ credentials: Credentials, for recipient: P256.KeyAgreement.PublicKey) throws -> Data {
         let ephemeral = P256.KeyAgreement.PrivateKey(), sender = ephemeral.publicKey.rawRepresentation
         let key = symmetricKey(try ephemeral.sharedSecretFromKeyAgreement(with: recipient), sender)
-        guard let box = try AES.GCM.seal(JSONEncoder().encode(credentials), using: key, authenticating: sender).combined else { throw CredentialError.unusable }
+        guard let box = try AES.GCM.seal(JSONEncoder().encode(StoredCredentials(credentials)), using: key, authenticating: sender).combined else { throw CredentialError.unusable }
         // CryptoKit's data may not start at index 0, so copy it into data that does.
         var sealed = Data()
         sealed.append(sender)
@@ -64,7 +64,7 @@ enum SealedCredentials {
         let sender = Data(data.prefix(publicKeyLength))
         let secret = try agree(try P256.KeyAgreement.PublicKey(rawRepresentation: sender))
         let box = try AES.GCM.SealedBox(combined: Data(data.dropFirst(publicKeyLength)))
-        return try JSONDecoder().decode(Credentials.self, from: AES.GCM.open(box, using: symmetricKey(secret, sender), authenticating: sender))
+        return try JSONDecoder().decode(StoredCredentials.self, from: AES.GCM.open(box, using: symmetricKey(secret, sender), authenticating: sender)).credentials
     }
 
     private static func symmetricKey(_ secret: SharedSecret, _ sender: Data) -> SymmetricKey {

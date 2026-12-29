@@ -78,6 +78,24 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         #expect(throws: ServerError.self) { try arguments(template, loginServers: []) }
     }
 
+    /// The game sends the ticket to this address, so it has to be one of SSG's login servers, whatever the settings say.
+    @Test func theGameIsToldOnlyAboutSSGsLoginServers() async throws {
+        let template = "--glsticketdirect {GLS} --authserverurl {AUTHSERVERURL}"
+        func server(_ address: String?) async throws -> String {
+            var values = ["GameClient.WIN32.ArgTemplate": template]
+            values["GameClient.Arg.authserverurl"] = address
+            let world = World(id: "Peregrin [RP]", statusURL: URL(string: "https://gls.lotro.com/s")!, chatServer: "c")
+            return try runner().0.arguments(config: LauncherConfig(values), authServer: URL(string: "https://gls.lotro.com/GLS.AuthServer/Service.asmx")!, world: world,
+                                            status: WorldStatus(loginServers: ["l"], queueURLs: [], nowServing: 0), session: session, subscription: subscription,
+                                            language: .english, client: .x64, resetDisplay: false).last!
+        }
+        #expect(try await server(nil) == "https://gls.lotro.com/GLS.AuthServer/Service.asmx")
+        #expect(try await server("http://GLS-bullroarer.lotro.com/a") == "https://GLS-bullroarer.lotro.com/a")
+        for bad in ["http://evil.example/", "https://forums.lotro.com/a", "https://gls.lotro.com:8443/a", "file:///tmp/a"] {
+            await #expect(throws: ServerError.self, "\(bad)") { try await server(bad) }
+        }
+    }
+
     @Test func anUnknownPlaceholderIsRefused() async throws {
         await #expect(throws: (any Error).self) { try await arguments(template: "-a {SUBSCRIPTION} --new {SOMETHING}") }
     }

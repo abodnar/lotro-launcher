@@ -8,19 +8,21 @@ public struct Subscription: Sendable, Equatable, Identifiable {
 }
 
 /// A password. Nothing outside LotroKit can read it: the app can only hold it and hand it on.
-/// It's read only in this file, to send it to SSG's login servers and to keep it out of the log. `SecretsStayHomeTests` checks that.
-public struct Password: Sendable, Equatable, Codable, ExpressibleByStringLiteral {
+/// It's read only in this file, to send it to SSG's login servers, to seal it for saving and to keep it out of the log. `SecretsStayHomeTests` checks that.
+/// It isn't `Codable`, nor is anything that holds it, because encoding it would hand the text to anyone.
+public struct Password: Sendable, Equatable, ExpressibleByStringLiteral {
     let revealed: String
     public init(_ text: String) { revealed = text }
     public init(stringLiteral text: String) { revealed = text }
     public var isEmpty: Bool { revealed.isEmpty }
+}
 
-    /// Saved as the plain text it always was, so that older saved passwords still open.
-    public init(from decoder: any Decoder) throws { revealed = try decoder.singleValueContainer().decode(String.self) }
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(revealed)
-    }
+/// How credentials are saved, inside the sealed box: the same JSON as before `Password` had a type of its own, so older saved passwords still open.
+/// Only `SealedCredentials` uses it.
+struct StoredCredentials: Codable {
+    let username: String, password: String
+    init(_ credentials: Credentials) { (username, password) = (credentials.username, credentials.password.revealed) }
+    var credentials: Credentials { Credentials(username: username, password: Password(password)) }
 }
 
 /// A signed-in account. The ticket is as sensitive as a password, so only LotroKit can read it too.

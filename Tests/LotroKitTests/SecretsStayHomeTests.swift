@@ -33,6 +33,9 @@ import Testing
 
     @Test func aPasswordIsReadOnlyToSendItToSSG() {
         #expect(files(using: /\.revealed\b/) == ["LotroKit/LoginClient.swift"])
+        // The only other way to its text, and it goes straight into the sealed box.
+        #expect(files(using: /StoredCredentials/) == ["LotroKit/CredentialStore.swift", "LotroKit/LoginClient.swift"])
+        #expect(files(using: /\bPassword\s*:\s*[^\n{]*\b(Codable|Encodable|Decodable)\b|extension\s+(Password|Credentials|Session)\b[^\n{]*\b(Codable|Encodable|Decodable)\b/) == [])
     }
 
     @Test func aTicketIsReadOnlyToSendItToSSGOrTheGame() {
@@ -45,7 +48,7 @@ import Testing
     }
 
     @Test func noOtherWayToReachTheNetwork() {
-        let other = /URLSession\.shared|URLSession\s*=\s*\.shared|import\s+Network|NWConnection|NSURLConnection|CFStream|CFSocket|CFHTTPMessage|\bsocket\s*\(|\bconnect\s*\(|dlopen|NSClassFromString|@testable/
+        let other = /URLSession\.shared|URLSession\s*=\s*\.shared|import\s+Network|NWConnection|NSURLConnection|CFStream|CFSocket|CFHTTPMessage|\bsocket\s*\(|\bconnect\s*\(|dlopen|NSClassFromString|@testable|unsafeBitCast|unsafeDowncast|withUnsafeBytes\s*\(\s*of|withUnsafe(Mutable)?Pointer\s*\(\s*to|Mirror\s*\(\s*reflecting/
         #expect(files(using: other) == [])
     }
 
@@ -53,7 +56,7 @@ import Testing
     @Test func onlyTheLoginAndTheQueuePost() {
         #expect(files(using: /httpMethod\s*=\s*"POST"/) == ["LotroKit/LoginQueue.swift", "LotroKit/ServerClient.swift"])
         #expect(files(using: /soapRequest\(/).allSatisfy { ["LotroKit/LoginClient.swift", "LotroKit/ServerClient.swift"].contains($0) })
-        #expect(files(using: /loginServer\(/) == ["LotroKit/LoginClient.swift", "LotroKit/LoginQueue.swift"])
+        #expect(files(using: /loginServer\(/) == ["LotroKit/GameRunner.swift", "LotroKit/LoginClient.swift", "LotroKit/LoginQueue.swift"])
     }
 
     @Test func theLoginServersAreOnlySSGs() {

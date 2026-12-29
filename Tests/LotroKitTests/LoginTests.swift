@@ -82,12 +82,18 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
         for text in [String(describing: password), String(reflecting: password), "\(password)", dumped] { #expect(!text.contains("SpeakFriend")) }
     }
 
-    /// Saved passwords from before it had a type of its own still open.
+    /// Inside the sealed box, as before it had a type of its own, so that older saved passwords still open.
     @Test func aPasswordIsSavedAsPlainText() throws {
         let saved = Data(#"{"username":"me","password":"pw"}"#.utf8)
-        #expect(try JSONDecoder().decode(Credentials.self, from: saved) == Credentials(username: "me", password: "pw"))
-        let again = try JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(Credentials(username: "me", password: "pw")))
+        #expect(try JSONDecoder().decode(StoredCredentials.self, from: saved).credentials == Credentials(username: "me", password: "pw"))
+        let again = try JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(StoredCredentials(Credentials(username: "me", password: "pw"))))
         #expect(again == ["username": "me", "password": "pw"])
+    }
+
+    /// Encoding any of these would give their secrets to whoever asked.
+    @Test func nothingSecretCanBeEncoded() {
+        let secrets: [Any] = [Password("pw"), Credentials(username: "me", password: "pw"), Session(ticket: "T", subscriptions: [])]
+        for secret in secrets { #expect(!(secret is any Encodable) && !(secret is any Decodable), "\(type(of: secret))") }
     }
 
     @Test func aPrintedSessionShowsNoSecrets() {
