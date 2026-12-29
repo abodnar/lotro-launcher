@@ -12,7 +12,7 @@ public struct DownloadContent: AsyncSequence, Sendable {
     public typealias Element = Data
     private let stream: AsyncThrowingStream<Data, any Error>
     private let end: @Sendable () -> Void
-    /// Ends the download once every copy of the content is gone, even if none of them was read.
+    /// Ends the download once every copy of the content and every loop over it is gone, even if none of them was read.
     private let unread: Ending
 
     public init(_ stream: AsyncThrowingStream<Data, any Error>, onEnd end: @escaping @Sendable () -> Void = {}) {
@@ -22,12 +22,14 @@ public struct DownloadContent: AsyncSequence, Sendable {
     }
 
     /// Each loop also ends the download when it's left, even while the content is kept.
-    public func makeAsyncIterator() -> Iterator { Iterator(base: stream.makeAsyncIterator(), ending: Ending(end)) }
+    /// It holds `unread` too, because the content itself may be let go of as soon as the loop starts.
+    public func makeAsyncIterator() -> Iterator { Iterator(base: stream.makeAsyncIterator(), ending: Ending(end), unread: unread) }
 
     public struct Iterator: AsyncIteratorProtocol {
         var base: AsyncThrowingStream<Data, any Error>.Iterator
         /// Lives as long as the loop that reads, wherever it leaves.
         let ending: Ending
+        let unread: Ending
         public mutating func next() async throws -> Data? { try await base.next() }
     }
 

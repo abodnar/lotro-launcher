@@ -157,6 +157,21 @@ private extension Data {
         await #expect(throws: URLError.self) { try await downloader.open(URLRequest(url: address)) }
     }
 
+    /// Nothing else holds on to the content while it's read, as an optimized build may arrange anyway.
+    @Test func contentThatIsOnlyBeingReadIsDownloadedWhole() async throws {
+        let piece = Data(repeating: 7, count: 64 * 1024), pieces = 10
+        let server = try LoopbackServer { connection in
+            connection.send("HTTP/1.1 200 OK\r\nContent-Length: \(piece.count * pieces)\r\n\r\n")
+            for _ in 0..<pieces {
+                connection.send(piece)
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        var count = 0
+        for try await chunk in try await downloader.open(URLRequest(url: server.base)).1 { count += chunk.count }
+        #expect(count == piece.count * pieces)
+    }
+
     /// A big file that keeps coming, as from a server that sends more than the list says.
     static func endless() throws -> LoopbackServer {
         try LoopbackServer { connection in
