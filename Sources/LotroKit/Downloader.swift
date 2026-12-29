@@ -6,17 +6,22 @@ public protocol Downloader: Sendable {
 }
 
 /// What a download sends, as it arrives. However reading it ends, the download ends too: after the last piece, on an error,
-/// at a `break` or `throw` in the loop, or when the reading task is cancelled. Nothing goes on arriving that nobody reads.
+/// at a `break` or `throw` in the loop, when the reading task is cancelled, or when the content is let go of without being read.
+/// Nothing goes on arriving that nobody reads.
 public struct DownloadContent: AsyncSequence, Sendable {
     public typealias Element = Data
     private let stream: AsyncThrowingStream<Data, any Error>
     private let end: @Sendable () -> Void
+    /// Ends the download once every copy of the content is gone, even if none of them was read.
+    private let unread: Ending
 
     public init(_ stream: AsyncThrowingStream<Data, any Error>, onEnd end: @escaping @Sendable () -> Void = {}) {
         self.stream = stream
         self.end = end
+        unread = Ending(end)
     }
 
+    /// Each loop also ends the download when it's left, even while the content is kept.
     public func makeAsyncIterator() -> Iterator { Iterator(base: stream.makeAsyncIterator(), ending: Ending(end)) }
 
     public struct Iterator: AsyncIteratorProtocol {

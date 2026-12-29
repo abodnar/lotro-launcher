@@ -166,8 +166,9 @@ private extension Data {
         }
     }
 
+    /// Sooner than `URLSessionDownloader`'s 30 seconds without anything arriving, which would end a download that nobody ended.
     func waitForClose(_ server: LoopbackServer) async throws {
-        #expect(try await eventually { server.closed == 1 })
+        #expect(try await eventually(within: .seconds(20)) { server.closed == 1 })
     }
 
     /// As when `GameDownloads` stops at the listed size. The content is still at hand, but the rest isn't downloaded.
@@ -177,6 +178,19 @@ private extension Data {
         for try await _ in content { break }
         try await waitForClose(server)
         withExtendedLifetime(content) {}
+    }
+
+    /// As when `GameDownloads` finds the answer isn't the file, and throws before reading any of it.
+    @Test func contentThatIsNeverReadEndsTheDownload() async throws {
+        struct Wrong: Error {}
+        let server = try Self.endless()
+        func fetch() async throws {
+            let (response, content) = try await downloader.open(URLRequest(url: server.base))
+            guard response.statusCode == 206 else { throw Wrong() }
+            for try await _ in content {}
+        }
+        await #expect(throws: Wrong.self) { try await fetch() }
+        try await waitForClose(server)
     }
 
     @Test func anErrorInTheLoopEndsTheDownload() async throws {
