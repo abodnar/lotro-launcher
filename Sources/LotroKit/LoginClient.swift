@@ -7,7 +7,7 @@ public struct Subscription: Sendable, Equatable, Identifiable {
     public init(id: String, title: String) { self.id = id; self.title = title }
 }
 
-/// A password. Nothing outside LotroKit can read it: the app can only hold it and hand it on.
+/// A password. Nothing outside LotroKit can read it: the app can only hold it, hand it on, and compare it as a whole with another.
 /// It's read only in this file, to send it to SSG's login servers, to seal it for saving and to keep it out of the log. `SecretsStayHomeTests` checks that.
 /// It isn't `Codable`, nor is anything that holds it, because encoding it would hand the text to anyone.
 public struct Password: Sendable, Equatable, ExpressibleByStringLiteral {
