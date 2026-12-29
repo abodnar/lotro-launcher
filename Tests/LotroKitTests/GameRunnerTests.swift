@@ -181,38 +181,33 @@ final class FakeProcesses: ProcessRunner, @unchecked Sendable {
         try await task.value
         #expect(!FileManager.default.fileExists(atPath: marker.path))
         try Data().write(to: folder.url.appending(path: "go"))
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path) { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(FileManager.default.fileExists(atPath: marker.path))
+        #expect(try await eventually { FileManager.default.fileExists(atPath: marker.path) })
     }
 
     @Test func aDetachedProgramRunsInItsFolderWithoutBeingWaitedFor() async throws {
         let folder = try TemporaryFolder(), marker = folder.url.appending(path: "finished")
-        let clock = ContinuousClock(), start = clock.now
-        try SystemProcessRunner().startDetached(URL(filePath: "/bin/sh"), ["-c", "sleep 0.5; pwd > finished"], directory: folder.url)
-        #expect(clock.now - start < .milliseconds(400))
+        // The program waits to be told to go on, so a call that waited for it would never return.
+        try SystemProcessRunner().startDetached(URL(filePath: "/bin/sh"), ["-c", "while [ ! -e go ]; do sleep 0.05; done; pwd > finished"], directory: folder.url)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path) { try await Task.sleep(for: .milliseconds(50)) }
+        try Data().write(to: folder.url.appending(path: "go"))
+        try #require(try await eventually { FileManager.default.fileExists(atPath: marker.path) && (try? String(contentsOf: marker, encoding: .utf8))?.isEmpty == false })
         #expect(try String(contentsOf: marker, encoding: .utf8).contains(folder.url.lastPathComponent))
     }
 
     /// With the real list of running programs: a harmless process that looks like the patcher in `ps`, and holds the log open as the patcher does.
-    @Test func findsAndStopsOnlyItsOwnPatcher() throws {
+    @Test func findsAndStopsOnlyItsOwnPatcher() async throws {
         let folder = try TemporaryFolder(), log = folder.url.appending(path: "patcher.log"), other = folder.url.appending(path: "other.log")
         try Data().write(to: log)
         try Data().write(to: other)
         let process = Process()
         process.executableURL = URL(filePath: "/bin/bash")
-        process.arguments = ["-c", #"exec -a 'C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015' /bin/sleep 30"#]
+        process.arguments = ["-c", #"exec -a 'C:\windows\syswow64\rundll32.exe patchclient.dll,Patch patch.lotro.com:6015' /bin/sleep 600"#]
         process.standardOutput = try FileHandle(forWritingTo: log)
         try process.run()
         defer { process.terminate() }
         let runner = SystemProcessRunner()
         // Wait until `exec` has replaced the shell.
-        for _ in 0..<100 {
-            if try runner.hasPatcher(writingTo: log, startedBefore: .now) { break }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        #expect(try runner.hasPatcher(writingTo: log, startedBefore: .now))
+        #expect(try await eventually { try runner.hasPatcher(writingTo: log, startedBefore: .now) })
         #expect(try !runner.hasPatcher(writingTo: other, startedBefore: .now))
         #expect(try !runner.hasPatcher(writingTo: log, startedBefore: .now.addingTimeInterval(-3600)), "It wasn't running an hour ago")
         #expect(try !runner.stopPatcher(writingTo: other, startedBefore: .now))

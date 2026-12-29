@@ -85,6 +85,14 @@ final class LoopbackServer: @unchecked Sendable {
     }
 }
 
+/// Holds a server's thread until the test lets it go on.
+final class Gate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var isOpen = false
+    func open() { condition.withLock { isOpen = true; condition.broadcast() } }
+    func wait() { condition.withLock { while !isOpen { condition.wait() } } }
+}
+
 private extension Data {
     func ends(with text: String) -> Bool { count >= text.utf8.count && suffix(text.utf8.count).elementsEqual(text.utf8) }
 }
@@ -130,13 +138,16 @@ private extension Data {
 
     /// Otherwise a file that was cut short would look complete.
     @Test func aConnectionThatIsCutOffIsAnError() async throws {
+        let answered = Gate()
         let server = try LoopbackServer { connection in
             // `URLSession` holds the answer back until it has the first 512 bytes.
             connection.send("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n")
             connection.send(Data(count: 4096))
-            Thread.sleep(forTimeInterval: 0.3)
+            // Cut off only once the answer has arrived, so that the reading is what fails.
+            answered.wait()
         }
         let (response, content) = try await downloader.open(URLRequest(url: server.base))
+        answered.open()
         #expect(response.statusCode == 200)
         await #expect(throws: URLError.self) { try await read(content) }
     }
@@ -151,13 +162,12 @@ private extension Data {
         try LoopbackServer { connection in
             connection.send("HTTP/1.1 200 OK\r\nContent-Length: 100000000\r\n\r\n")
             connection.send(Data(count: 64 * 1024))
-            connection.waitForClose(seconds: 10)
+            connection.waitForClose(seconds: 120)
         }
     }
 
     func waitForClose(_ server: LoopbackServer) async throws {
-        for _ in 0..<200 where server.closed == 0 { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(server.closed == 1)
+        #expect(try await eventually { server.closed == 1 })
     }
 
     /// As when `GameDownloads` stops at the listed size. The content is still at hand, but the rest isn't downloaded.
@@ -192,11 +202,11 @@ private extension Data {
 
     @Test func cancellingWhileWaitingForAnAnswerEndsTheRequest() async throws {
         let server = try LoopbackServer { connection in
-            connection.waitForClose(seconds: 10)
+            connection.waitForClose(seconds: 120)
         }
         let downloader = downloader, request = URLRequest(url: server.base)
         let task = Task { try await downloader.open(request) }
-        for _ in 0..<200 where server.requests.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+        try #require(try await eventually { !server.requests.isEmpty })
         task.cancel()
         await #expect(throws: URLError.self) { try await task.value }
         try await waitForClose(server)

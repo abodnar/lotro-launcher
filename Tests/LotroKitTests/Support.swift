@@ -45,3 +45,13 @@ func translated<Output>(into language: String, _ work: () throws -> Output) thro
     let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/\(language).lproj").standardizedFileURL
     return try Message.$bundle.withValue(#require(Bundle(url: folder)), operation: work)
 }
+
+/// Waits until `done` holds, and says whether it did. Test machines can be very busy, so it gives up only after a minute; a passing test doesn't wait that long.
+func eventually(within limit: Duration = .seconds(60), _ done: () throws -> Bool) async throws -> Bool {
+    let clock = ContinuousClock(), end = clock.now + limit
+    while clock.now < end {
+        if try done() { return true }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    return try done()
+}
