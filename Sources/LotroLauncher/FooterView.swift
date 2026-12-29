@@ -224,7 +224,7 @@ private struct SignInView: View {
                 Button(model.signInStartsGame ? "Sign In and Play" : "Sign In") {
                     let typed = password
                     password = ""
-                    Task { await model.signIn(username: model.signInName, password: typed, remember: model.remembersPassword) }
+                    Task { await model.signIn(username: model.signInName, password: Password(typed), remember: model.remembersPassword) }
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(model.signInName.isEmpty || password.isEmpty)
             }

@@ -7,9 +7,25 @@ public struct Subscription: Sendable, Equatable, Identifiable {
     public init(id: String, title: String) { self.id = id; self.title = title }
 }
 
-/// A signed-in account. The ticket is as sensitive as a password.
+/// A password. Nothing outside LotroKit can read it: the app can only hold it and hand it on.
+/// It's read only in this file, to send it to SSG's login servers and to keep it out of the log. `SecretsStayHomeTests` checks that.
+public struct Password: Sendable, Equatable, Codable, ExpressibleByStringLiteral {
+    let revealed: String
+    public init(_ text: String) { revealed = text }
+    public init(stringLiteral text: String) { revealed = text }
+    public var isEmpty: Bool { revealed.isEmpty }
+
+    /// Saved as the plain text it always was, so that older saved passwords still open.
+    public init(from decoder: any Decoder) throws { revealed = try decoder.singleValueContainer().decode(String.self) }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(revealed)
+    }
+}
+
+/// A signed-in account. The ticket is as sensitive as a password, so only LotroKit can read it too.
 public struct Session: Sendable {
-    public let ticket: String
+    let ticket: String
     public let subscriptions: [Subscription]
     public init(ticket: String, subscriptions: [Subscription]) { self.ticket = ticket; self.subscriptions = subscriptions }
 }
@@ -23,6 +39,22 @@ extension Redacted {
 }
 extension Subscription: Redacted {}
 extension Session: Redacted {}
+extension Password: Redacted {}
+
+extension ActivityLog {
+    public func hide(_ password: Password) { hide([password.revealed]) }
+    public func hide(_ session: Session) { hide([session.ticket] + session.subscriptions.flatMap { [$0.id, $0.title] }) }
+}
+
+/// The only servers that a password or login ticket is ever sent to: SSG's login servers, over HTTPS.
+/// `secured` allows all of lotro.com, which is more than these need.
+let loginHosts: Set = ["gls.lotro.com", "gls-bullroarer.lotro.com"]
+
+func loginServer(_ url: URL) throws -> URL {
+    let url = try secured(url)
+    guard let host = url.host?.lowercased(), loginHosts.contains(host) else { throw ServerError(reason: "Refused an unexpected server address.") }
+    return url
+}
 
 public enum LoginError: Error, Equatable {
     case rejected(message: String), noSubscription, unreachable, badReply
@@ -32,9 +64,9 @@ public struct LoginClient: Sendable {
     private let http: any HTTP
     public init(http: any HTTP) { self.http = http }
 
-    public func login(server: URL, username: String, password: String) async throws -> Session {
-        let request = soapRequest(to: try secured(server), action: "LoginAccount",
-                                  fields: [("username", username), ("password", password), ("additionalInfo", "")])
+    public func login(server: URL, username: String, password: Password) async throws -> Session {
+        let request = soapRequest(to: try loginServer(server), action: "LoginAccount",
+                                  fields: [("username", username), ("password", password.revealed), ("additionalInfo", "")])
         let data: Data
         do {
             (data, _) = try await http.send(request)

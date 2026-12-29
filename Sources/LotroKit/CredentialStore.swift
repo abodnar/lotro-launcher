@@ -5,8 +5,8 @@ import Security
 
 public struct Credentials: Sendable, Equatable, Codable {
     public let username: String
-    public let password: String
-    public init(username: String, password: String) { self.username = username; self.password = password }
+    public let password: Password
+    public init(username: String, password: Password) { self.username = username; self.password = password }
 }
 extension Credentials: Redacted {}
 

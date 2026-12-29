@@ -34,6 +34,9 @@ final class Outside: @unchecked Sendable {
     var leftover: @MainActor () async throws -> Bool = { false }
     var pendingPreview = false
     var backup = BackupStore.State()
+    /// What restoring the backup does, if not that.
+    var restoreResult: UpdateResult = .upToDate
+    var restoreError: (any Error)?
     /// The saved passwords.
     var logins = [Credentials(username: "me", password: "pw")]
     /// For tests with one account.
@@ -149,7 +152,7 @@ struct FakeCredentials: CredentialStore {
             news: { _, language in outside.note("news \(language)"); return outside.news },
             lastPlayedWorld: { outside.iniWorld },
             login: { _, username, password in
-                outside.note("login \(username) \(password)")
+                outside.note("login \(username) \(password.revealed)")
                 await outside.duringLogin()
                 if let error = outside.loginError { throw error }
                 return Session(ticket: outside.ticket, subscriptions: outside.subscriptions)
@@ -174,7 +177,13 @@ struct FakeCredentials: CredentialStore {
                 if result == .upToDate || result == .updated { (outside.backup.activity, outside.backup.gameMayHaveChanged) = (.idle, false) }
                 return result
             },
-            restore: { outside.note("restore"); outside.backup = .init(); return .upToDate },
+            restore: {
+                outside.note("restore")
+                if let error = outside.restoreError { throw error }
+                guard outside.restoreResult == .upToDate else { return outside.restoreResult }
+                outside.backup = .init()
+                return .upToDate
+            },
             backupState: { outside.backup },
             recover: {
                 outside.note("recover")
@@ -625,6 +634,26 @@ struct FakeCredentials: CredentialStore {
         #expect(!outside.events.contains("update p:1"))
     }
 
+    @Test func aBackupIsNotRestoredBesideTheGame() async {
+        outside.backup = damaged
+        outside.restoreResult = .blocked(.game)
+        let model = await opened()
+        await model.restoreBackup()
+        #expect(model.phase == .updateFailed("The game is running. Close it, then try again."))
+        #expect(model.hasBackup)
+        #expect(outside.count("restore") == 1 && !outside.events.contains("start"))
+    }
+
+    @Test func aRestoreThatFailsSaysSoAndKeepsTheBackup() async {
+        outside.backup = damaged
+        outside.restoreError = BackupError.busy
+        let model = await opened()
+        await model.restoreBackup()
+        guard case .updateFailed(let reason) = model.phase else { Issue.record("\(model.phase)"); return }
+        #expect(reason.english.hasPrefix("The backup couldn't be restored. "))
+        #expect(model.hasBackup)
+    }
+
     // MARK: Signing in and playing
 
     @Test func playsWithTouchIDAndCloses() async {
@@ -740,7 +769,7 @@ struct FakeCredentials: CredentialStore {
         await model.play()
         #expect(model.phase == .needsSignIn(message: "Down"))
         #expect(outside.count("login me pw") == 1)
-        #expect(outside.saved != nil)
+        #expect(outside.saved == Credentials(username: "me", password: "pw") && !outside.events.contains("delete"))
     }
 
     @Test func decliningTouchIDReturnsQuietly() async {
@@ -757,7 +786,7 @@ struct FakeCredentials: CredentialStore {
         await model.play()
         guard case .needsSignIn(.some) = model.phase else { Issue.record("\(model.phase)"); return }
         // It may only be a passing fault, so a new sign-in replaces the password, not this.
-        #expect(outside.saved != nil)
+        #expect(outside.saved == Credentials(username: "me", password: "pw") && !outside.events.contains("delete"))
     }
 
     @Test func asksOnceWhichSubscription() async {

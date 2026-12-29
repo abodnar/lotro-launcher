@@ -66,7 +66,7 @@ public struct LoginQueue: Sendable {
         for (index, value) in values.enumerated() {
             form = form.replacing("{\(index)}", with: value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
         }
-        var request = URLRequest(url: try secured(address), timeoutInterval: timeout)
+        var request = URLRequest(url: try loginServer(address), timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(form.utf8)

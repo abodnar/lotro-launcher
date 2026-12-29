@@ -57,12 +57,37 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
         }
     }
 
-    @Test func neverSendsAPasswordElsewhere() async throws {
+    /// Not even to the rest of lotro.com, whatever SSG's list of servers says.
+    @Test(arguments: ["https://evil.com/login", "https://www.lotro.com/login", "https://forums.lotro.com/GLS.AuthServer/Service.asmx", "https://lotro.com/x",
+                      "https://gls.lotro.com.evil.com/x", "https://gls.lotro.com:8443/x", "https://user@gls.lotro.com/x", "https://x.gls.lotro.com/x", "ftp://gls.lotro.com/x"])
+    func neverSendsAPasswordElsewhere(server: String) async throws {
         let http = FakeHTTP { _ in (200, Data()) }
-        await #expect(throws: (any Error).self) {
-            try await LoginClient(http: http).login(server: URL(string: "https://evil.com/login")!, username: "a", password: "b")
+        await #expect(throws: ServerError.self) {
+            try await LoginClient(http: http).login(server: URL(string: server)!, username: "a", password: "b")
         }
         #expect(http.requests.isEmpty)
+    }
+
+    @Test(arguments: ["http://gls.lotro.com/GLS.AuthServer/Service.asmx", "https://GLS-bullroarer.lotro.com/GLS.AuthServer/Service.asmx"])
+    func sendsItOnlyToTheLoginServersOverHTTPS(server: String) async throws {
+        let answer = reply([("LOTRO", "SUB1")]), http = FakeHTTP { _ in (200, answer) }
+        _ = try await LoginClient(http: http).login(server: URL(string: server)!, username: "a", password: "b")
+        #expect(http.requests.map { $0.url?.scheme } == ["https"])
+    }
+
+    @Test func aPasswordCannotBePrinted() {
+        let password: Password = "SpeakFriend"
+        var dumped = ""
+        dump(password, to: &dumped)
+        for text in [String(describing: password), String(reflecting: password), "\(password)", dumped] { #expect(!text.contains("SpeakFriend")) }
+    }
+
+    /// Saved passwords from before it had a type of its own still open.
+    @Test func aPasswordIsSavedAsPlainText() throws {
+        let saved = Data(#"{"username":"me","password":"pw"}"#.utf8)
+        #expect(try JSONDecoder().decode(Credentials.self, from: saved) == Credentials(username: "me", password: "pw"))
+        let again = try JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(Credentials(username: "me", password: "pw")))
+        #expect(again == ["username": "me", "password": "pw"])
     }
 
     @Test func aPrintedSessionShowsNoSecrets() {
@@ -153,6 +178,24 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
         let http = FakeHTTP { _ in (200, Data()) }
         let queue = LoginQueue(http: http, config: try await config()) { _ in }
         try await queue.wait(status: WorldStatus(loginServers: ["l"], queueURLs: [], nowServing: 0), session: session, subscription: subscription) { _ in }
+        #expect(http.requests.isEmpty)
+    }
+
+    /// The queue gets the ticket, which is as good as a password.
+    @Test(arguments: ["https://forums.lotro.com/LoginQueue.aspx", "https://evil.com/LoginQueue.aspx"])
+    func theTicketGoesOnlyToALoginServer(address: String) async throws {
+        let http = FakeHTTP { _ in (200, Self.number("0x1", serving: "0x1")) }
+        let live = try await config()
+        let config = LauncherConfig(["WorldQueue.LoginQueue.URL": address, "WorldQueue.TakeANumber.Parameters": try #require(live["WorldQueue.TakeANumber.Parameters"])])
+        let queue = LoginQueue(http: http, config: config) { _ in }
+        await #expect(throws: ServerError.self) { try await queue.wait(status: status(nowServing: 0), session: session, subscription: subscription) { _ in } }
+        #expect(http.requests.isEmpty)
+    }
+
+    @Test func withoutTheQueuesSettingsNothingIsSent() async throws {
+        let http = FakeHTTP { _ in (200, Self.number("0x1", serving: "0x1")) }
+        let queue = LoginQueue(http: http, config: LauncherConfig([:])) { _ in }
+        await #expect(throws: ServerError.self) { try await queue.wait(status: status(nowServing: 0), session: session, subscription: subscription) { _ in } }
         #expect(http.requests.isEmpty)
     }
 

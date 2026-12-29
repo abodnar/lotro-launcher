@@ -29,6 +29,12 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 
 `BANNER` is optional. With it, the folder also gets `readme-light.png` and `readme-dark.png`, the pictures in the README. They're made smaller with `cwebp -q 92 -sharp_yuv`.
 
+## Passwords and login tickets
+
+- The app can't read a password or a login ticket. `Password` and `Session.ticket` are internal to LotroKit, so the app can only hold them and pass them on.
+- Inside LotroKit, only `LoginClient.swift` reads a password, and only to send it to `gls.lotro.com` or `gls-bullroarer.lotro.com` over HTTPS. The ticket goes only to those servers and to the game's command line.
+- `SecretsStayHomeTests` reads the code to keep it that way. It also fails if a new way to reach the network appears. If it fails, look at the change closely before you update the test.
+
 ## Translating the launcher
 
 The English text is in the code. The other languages are in `Resources`, with the English as the key, and `build-app.sh` copies them into the app. They're plain `.strings` files because the command line tools can't compile a string catalog.

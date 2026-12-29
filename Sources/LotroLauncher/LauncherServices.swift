@@ -25,7 +25,7 @@ struct LauncherServices: Sendable {
     var news: @Sendable (LauncherConfig, GameLanguage) async throws -> [NewsItem]
     var lastPlayedWorld: @Sendable () -> String?
 
-    var login: @Sendable (_ server: URL, _ username: String, _ password: String) async throws -> Session
+    var login: @Sendable (_ server: URL, _ username: String, _ password: Password) async throws -> Session
     var queue: @Sendable (LaunchRequest, _ onPosition: @escaping @Sendable (Int) -> Void) async throws -> Void
 
     var preview: @Sendable (_ patchServer: String, GameLanguage) async throws -> Bool

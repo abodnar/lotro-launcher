@@ -16,7 +16,7 @@ import Testing
     @Test func hidesItsContents() throws {
         let sealed = try SealedCredentials.seal(credentials, for: key.publicKey)
         #expect(sealed.range(of: Data("someone".utf8)) == nil)
-        #expect(sealed.range(of: Data(credentials.password.utf8)) == nil)
+        #expect(sealed.range(of: Data(credentials.password.revealed.utf8)) == nil)
     }
 
     @Test func anyChangedByteIsRejected() throws {
@@ -33,7 +33,7 @@ import Testing
         var dumped = ""
         dump(credentials, to: &dumped)
         for text in [String(describing: credentials), String(reflecting: credentials), dumped] {
-            #expect(!text.contains("someone") && !text.contains(credentials.password))
+            #expect(!text.contains("someone") && !text.contains(credentials.password.revealed))
         }
     }
 }
@@ -51,14 +51,14 @@ import Testing
     }
 
     func names(in folder: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
-    func write(_ username: String, _ password: String, to place: URL) throws { try EnclaveCredentialStore.write(Credentials(username: username, password: password), .privateKeyUsage, to: place) }
+    func write(_ username: String, _ password: String, to place: URL) throws { try EnclaveCredentialStore.write(Credentials(username: username, password: Password(password)), .privateKeyUsage, to: place) }
     /// Every username and password, unlocked.
     func contents() async throws -> [String] {
         var found: [String] = []
         for account in store.accounts() {
             let credentials = try await store.unlock(account, reason: "test")
             #expect(credentials.username == account.username)
-            found.append("\(credentials.username) \(credentials.password)")
+            found.append("\(credentials.username) \(credentials.password.revealed)")
         }
         return found
     }

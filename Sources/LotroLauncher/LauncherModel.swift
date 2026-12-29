@@ -1002,7 +1002,7 @@ struct FileDamage: Equatable {
 
     // MARK: Signing in
 
-    func signIn(username: String, password: String, remember: Bool) async {
+    func signIn(username: String, password: Password, remember: Bool) async {
         guard let prompt = signInPrompt, !isQuitting, let services, let center else { return }
         signInName = username
         remembersPassword = remember
@@ -1075,11 +1075,12 @@ struct FileDamage: Equatable {
 
     func cancelEarlyPlay() { if early == .waiting { early = .idle } }
 
-    private func login(_ services: LauncherServices, _ center: Datacenter, _ username: String, _ password: String) async throws -> Session {
-        log?.hide([username, password])
+    private func login(_ services: LauncherServices, _ center: Datacenter, _ username: String, _ password: Password) async throws -> Session {
+        log?.hide([username])
+        log?.hide(password)
         do {
             let session = try await services.login(center.authServer, username, password)
-            log?.hide([session.ticket] + session.subscriptions.flatMap { [$0.id, $0.title] })
+            log?.hide(session)
             log?.note("Signed in")
             return session
         } catch {
