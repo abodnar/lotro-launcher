@@ -24,6 +24,8 @@ jobs:
           - macos: 15
             machine: macos-15
             xcode: /Applications/Xcode_26.3.app
+            # Only here, where the compiler stays the same. GitHub updates Xcode on the others, and a new one can warn about code that hasn't changed.
+            flags: -Xswiftc -warnings-as-errors
           - macos: 26
             machine: macos-26
           # GitHub names its macOS 27 machines after Xcode.
@@ -36,7 +38,7 @@ jobs:
       - if: matrix.xcode
         run: echo "DEVELOPER_DIR=${{ matrix.xcode }}/Contents/Developer" >> "$GITHUB_ENV"
       - run: sw_vers && swift --version
-      - run: swift test
+      - run: swift test ${{ matrix.flags }}
       # Neither CrossOver nor the game is here, so this checks only that the app is put together properly and opens.
       - run: scripts/build-app.sh
       - run: scripts/test-in-app.sh de
