@@ -447,7 +447,7 @@ import Testing
         var copy: Int32 = -1
         for descriptor in Int32(0)..<1024 {
             var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-            guard fcntl(descriptor, F_GETPATH, &path) == 0, String(cString: path).hasSuffix("\(folder.url.lastPathComponent)/Backups/lock") else { continue }
+            guard fcntl(descriptor, F_GETPATH, &path) == 0, String(decoding: path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self).hasSuffix("\(folder.url.lastPathComponent)/Backups/lock") else { continue }
             copy = dup(descriptor)
             break
         }

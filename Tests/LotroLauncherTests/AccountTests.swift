@@ -124,8 +124,8 @@ import Testing
         #expect(model.accountName == "you" && outside.count("login me pw") == 0)
     }
 
-    @Test func pressingPlayDuringTheCheckUsesTheChosenAccount() async throws {
-        try (await tests.opened()).switchAccount(to: SavedAccount(id: "id you", username: "you"))
+    @Test func pressingPlayDuringTheCheckUsesTheChosenAccount() async {
+        await tests.opened().switchAccount(to: SavedAccount(id: "id you", username: "you"))
         let model = tests.model()
         outside.duringCheck = { [outside] in
             outside.duringCheck = {}
