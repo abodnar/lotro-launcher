@@ -140,7 +140,7 @@ struct FileDamage: Equatable {
     }
     /// Whether signing in with what's typed now goes on to play.
     var signInStartsGame: Bool { startsGame(signingInAs: signInName, remember: remembersPassword) }
-    /// Signing in is the go-ahead, unless there's still a world to choose.
+    /// Signing in is the go-ahead, unless there's still a world to choose, or it's down.
     private func startsGame(signingInAs name: String, remember: Bool) -> Bool {
         guard settings.playsAfterSignIn, !isBullroarer else { return false }
         let known = accounts.first { $0.isNamed(name) }
@@ -148,7 +148,7 @@ struct FileDamage: Equatable {
         let isAlone = accounts.allSatisfy { $0.isNamed(name) }
         let isAdded = known == nil && !isAlone && remember && settings.useTouchID
         let own = isAdded ? nil : settings[known?.id].world
-        guard let last = own ?? (isAlone ? services?.lastPlayedWorld() : nil), let world = matchWorld(last, in: worlds) else { return false }
+        guard let last = own ?? (isAlone ? services?.lastPlayedWorld() : nil), let world = matchWorld(last, in: worlds), availability[world.id] != false else { return false }
         // Another account's own world is chosen for it.
         return world == selectedWorld || (!isAlone && known?.id != player)
     }
@@ -284,6 +284,7 @@ struct FileDamage: Equatable {
     @ObservationIgnored private var isAskingServers = false
     /// When the last reading started, even if it failed.
     @ObservationIgnored private var lastReading: Date?
+    @ObservationIgnored private var lastNews: Date?
     /// How often in a row nothing answered although this Mac is online.
     @ObservationIgnored private var silences = 0
     /// Why the server information couldn't be loaded.
@@ -403,6 +404,7 @@ struct FileDamage: Equatable {
             serversAreDown = false
             worlds = center.worlds
             links = LauncherLinks(config, language: settings.gameLanguage)
+            lastNews = services.now()
             async let latest = try? services.news(config, settings.gameLanguage)
             await readWorlds(services)
             news = await latest ?? news
@@ -470,8 +472,22 @@ struct FileDamage: Equatable {
         guard phase.isSettled, let world = selectedWorld else { return }
         let wasDown = availability[world.id] == false
         await readWorlds(services)
+        refreshNews(services)
         guard wasDown, availability[world.id] == true, !isQuitting else { return }
         if phase == .patchServerSilent || phase == .error(Self.unavailable(world)) { await retry() }
+    }
+
+    /// The window may stay open for days, and SSG changes its notices during maintenance.
+    private func refreshNews(_ services: LauncherServices) {
+        guard !isQuitting, !isBullroarer, let config, services.now().timeIntervalSince(lastNews ?? .distantPast) >= 300 else { return }
+        lastNews = services.now()
+        let language = settings.gameLanguage
+        loadingNews = Task {
+            // An empty list is more likely a mistake than no news at all.
+            guard let latest = try? await services.news(config, language), !latest.isEmpty, latest != news,
+                  !Task.isCancelled, !isBullroarer, settings.gameLanguage == language else { return }
+            news = latest
+        }
     }
 
     /// Opens as usual once the servers answer. Until then, nothing in the window moves.
@@ -577,6 +593,12 @@ struct FileDamage: Equatable {
             if !isAllowed, !notificationsAreOff { log?.note("Notifications aren't allowed") }
             notificationsAreOff = !isAllowed
         }
+    }
+
+    /// Maintenance often starts while nobody is at the Mac, and without an answer macOS shows nothing when the world is back.
+    private func askToNotifyAhead() {
+        guard settings.tellsWhenBack, !isBullroarer, telling == nil else { return }
+        askToNotify()
     }
 
     private func tell(_ title: Message) {
@@ -1082,6 +1104,7 @@ struct FileDamage: Equatable {
             let session = try await services.login(center.authServer, username, password)
             log?.hide(session)
             log?.note("Signed in")
+            askToNotifyAhead()
             return session
         } catch {
             // The server's own words might name the account.

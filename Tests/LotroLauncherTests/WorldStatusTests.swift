@@ -50,6 +50,23 @@ import Testing
         #expect(model.signInName == "typed" && !model.remembersPassword && model.selectedWorld?.id == "Peregrin [RP]")
     }
 
+    /// The window may stay open for days, and SSG changes its notices during maintenance.
+    @Test func theNewsIsReadAgainEveryFiveMinutes() async {
+        let model = await openedWhileDown(), asked = "news \(GameLanguage.english)"
+        outside.news[0] = NewsItem(id: "1", title: "Changed", link: outside.news[0].link, date: .distantPast, summary: "")
+        await refreshed(model, after: 299)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 1 && model.news.first?.title == "News")
+        await refreshed(model, after: 60)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 2 && model.news.first?.title == "Changed")
+        // An empty list is more likely a mistake than no news at all.
+        outside.news = []
+        await refreshed(model)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 3 && model.news.first?.title == "Changed")
+    }
+
     @Test func aWorldThatCannotBeReadKeepsItsStatus() async {
         let model = await tests.opened()
         outside.unreadable = ["Grond [EU]", "Sting", "Peregrin [RP]"]
@@ -245,6 +262,38 @@ import Testing
         outside.available = ["Sting", "Peregrin [RP]"]
         await refreshed(model)
         #expect(told.isEmpty)
+    }
+
+    /// Maintenance often starts while nobody is at the Mac to answer macOS.
+    @Test func signingInAsksAheadOfAnyOutage() async {
+        let model = await opened()
+        #expect(outside.count("ask to notify") == 0)
+        await model.play()
+        await model.telling?.value
+        #expect(outside.count("ask to notify") == 1 && model.awaitedWorld == nil && told.isEmpty)
+    }
+
+    @Test func typingAPasswordAsksAheadToo() async {
+        outside.saved = nil
+        let model = await opened()
+        await model.signIn(username: "me", password: "right", remember: false)
+        await model.telling?.value
+        #expect(outside.count("ask to notify") == 1)
+    }
+
+    @Test func aFailedSignInAsksNothing() async {
+        outside.saved = nil
+        outside.loginError = LoginError.rejected(message: "no")
+        let model = await opened()
+        await model.signIn(username: "me", password: "wrong", remember: false)
+        #expect(model.telling == nil && outside.count("ask to notify") == 0)
+    }
+
+    @Test func turnedOffSigningInAsksNothing() async {
+        tests.settings.tellsWhenBack = false
+        let model = await opened()
+        await model.play()
+        #expect(model.telling == nil && outside.count("ask to notify") == 0)
     }
 
     @Test func turnedOffNothingIsAskedOrTold() async {

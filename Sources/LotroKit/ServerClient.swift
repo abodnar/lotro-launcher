@@ -134,21 +134,24 @@ public struct ServerClient: Sendable {
         return Datacenter(worlds: worlds.sorted { $0.0 < $1.0 }.map(\.1), authServer: try secured(auth), patchServer: patch, configURL: try secured(config))
     }
 
-    /// `nil` when the world is unavailable, which the server reports as an empty reply. An error, or anything else without
+    /// `nil` when the world is unavailable, which the server reports as an empty reply, or lets in only SSG's staff. An error, or anything else without
     /// login servers, counts as that too, because nobody can play there. Throws if there's no answer at all.
     public func status(of world: World) async throws -> WorldStatus? {
         let (data, response) = try await http.send(URLRequest(url: try secured(world.statusURL)))
         guard response.statusCode == 200, !data.isEmpty, let root = try? XML.parse(data) else { return nil }
         func list(_ name: String) -> [String] { (root.text(name) ?? "").split(separator: ";").map(String.init) }
         let servers = list("loginservers")
-        guard !servers.isEmpty, service != Self.testService || !Self.isLocked(root.text("allow_billing_role") ?? "") else { return nil }
+        guard !servers.isEmpty, !Self.isForStaffOnly(root.text("allow_billing_role") ?? "") else { return nil }
         return WorldStatus(loginServers: servers, queueURLs: list("queueurls"), nowServing: root.text("nowservingqueuenumber").flatMap(hexadecimal) ?? 0)
     }
 
-    /// Between its tests, Bullroarer runs on but admits only these. When players may enter, there should be other roles as well, as on every live world.
-    private static func isLocked(_ roles: String) -> Bool {
-        let admitted = Set(roles.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-        return admitted.contains("EnterLockedWorld") && admitted.isSubset(of: ["EnterLockedWorld", "TurbineEmployee", "TurbineVIP", "TurbineExec"])
+    /// Bullroarer between its tests, and any world near the end of maintenance, runs on but admits only these. When players may enter, there are other roles as well.
+    private static let staff: Set<String> = ["SSGEmployee", "TurbineEmployee", "TurbineVIP", "TurbineExec", "EnterLockedWorld"]
+
+    /// Without any roles, or with an unknown one, nobody is kept out, so a change by SSG can't stop people from playing.
+    private static func isForStaffOnly(_ roles: String) -> Bool {
+        let admitted = Set(roles.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        return !admitted.isEmpty && admitted.isSubset(of: staff)
     }
 
     public func config(at url: URL) async throws -> LauncherConfig {
