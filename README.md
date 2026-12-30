@@ -89,7 +89,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 Playing has only been tested on macOS 15. If you play on macOS 26 or 27, please open an issue to say whether it works.
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or the notification that a world is back. What SSG's servers answer during maintenance isn't known for certain. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

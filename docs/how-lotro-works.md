@@ -29,7 +29,9 @@ What this project learned by watching the official software and testing on copie
 - Everything on `gls.lotro.com` answers over HTTPS, even where SSG's own links say `http`.
 - `GetDatacenters` (SOAP) gives the worlds and the addresses of the login, patch and configuration services.
 - Each world's status address gives its login servers and queue addresses. An empty reply means that the world is unavailable. The queue addresses are private ones that SSG expects back as form values, not places to connect to.
-- What these servers answer during maintenance hasn't been recorded. The app takes any answer that can't be used, such as an error, to mean that they're down. If there's no answer twice in a row, it takes them to be down only if `www.lotro.com` answers, so that a Mac without a connection isn't mistaken for an outage. The activity log notes errors and empty answers, so a log from a maintenance day would settle it.
+- **Maintenance** was watched on 30 December 2026. All worlds' replies became empty within two minutes of 9:00 Eastern. About 20 minutes later they had login servers again, but their `allow_billing_role` was only `SSGEmployee`, so just SSG's staff could enter. The app takes a world as unavailable while it admits only staff. The server information kept working all along.
+- The news notice isn't a sign that the worlds are back: it said "The game worlds have reopened" the evening before.
+- The app takes any answer that can't be used, such as an error, to mean that they're down. If there's no answer twice in a row, it takes them to be down only if `www.lotro.com` answers, so that a Mac without a connection isn't mistaken for an outage.
 - The configuration XML gives the game's argument template, the news and banner links, the queue settings, and switches such as `DisablePatch`.
 
 ## Patching
