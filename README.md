@@ -45,7 +45,7 @@ The first time you play, macOS asks for access to your Documents folder. LOTRO k
 
 Open the app and press **Play**. The launcher closes once the game's window is in front; to keep it open, change that in Settings. **Game > Open Official Launcher** is there if something goes wrong or SSG has new terms to accept.
 
-If the world you've chosen is down, such as during maintenance, leave the launcher open. It checks every minute while your Mac is awake, and sends a notification when the world is back. macOS asks you to allow that the first time. To turn it off, use **Tell me when my world is back** in Settings.
+If the world you've chosen is down, such as during maintenance, leave the launcher open. It checks every minute while your Mac is awake, and sends a notification when the world is back. macOS asks you to allow that the first time you sign in. To turn it off, use **Tell me when my world is back** in Settings.
 
 ## Playing in German or French
 

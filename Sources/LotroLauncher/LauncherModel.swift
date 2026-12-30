@@ -579,6 +579,12 @@ struct FileDamage: Equatable {
         }
     }
 
+    /// Maintenance often starts while nobody is at the Mac, and without an answer macOS shows nothing when the world is back.
+    private func askToNotifyAhead() {
+        guard settings.tellsWhenBack, !isBullroarer, telling == nil else { return }
+        askToNotify()
+    }
+
     private func tell(_ title: Message) {
         guard let services else { return }
         telling = Task {
@@ -1082,6 +1088,7 @@ struct FileDamage: Equatable {
             let session = try await services.login(center.authServer, username, password)
             log?.hide(session)
             log?.note("Signed in")
+            askToNotifyAhead()
             return session
         } catch {
             // The server's own words might name the account.
