@@ -140,7 +140,7 @@ struct FileDamage: Equatable {
     }
     /// Whether signing in with what's typed now goes on to play.
     var signInStartsGame: Bool { startsGame(signingInAs: signInName, remember: remembersPassword) }
-    /// Signing in is the go-ahead, unless there's still a world to choose.
+    /// Signing in is the go-ahead, unless there's still a world to choose, or it's down.
     private func startsGame(signingInAs name: String, remember: Bool) -> Bool {
         guard settings.playsAfterSignIn, !isBullroarer else { return false }
         let known = accounts.first { $0.isNamed(name) }
@@ -148,7 +148,7 @@ struct FileDamage: Equatable {
         let isAlone = accounts.allSatisfy { $0.isNamed(name) }
         let isAdded = known == nil && !isAlone && remember && settings.useTouchID
         let own = isAdded ? nil : settings[known?.id].world
-        guard let last = own ?? (isAlone ? services?.lastPlayedWorld() : nil), let world = matchWorld(last, in: worlds) else { return false }
+        guard let last = own ?? (isAlone ? services?.lastPlayedWorld() : nil), let world = matchWorld(last, in: worlds), availability[world.id] != false else { return false }
         // Another account's own world is chosen for it.
         return world == selectedWorld || (!isAlone && known?.id != player)
     }

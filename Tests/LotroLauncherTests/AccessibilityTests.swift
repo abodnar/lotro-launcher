@@ -6,7 +6,7 @@ import Testing
 
 /// What VoiceOver finds in the window.
 @MainActor @Suite struct AccessibilityTests {
-    struct Element { let role, label, title, value, hint: String }
+    struct Element { let role, label, title, value, hint: String, isEnabled: Bool }
 
     let tests = LauncherModelTests()
 
@@ -25,7 +25,8 @@ import Testing
         func read(_ element: AnyObject) -> [Element] {
             func ask(_ name: String) -> Any? { element.responds(to: NSSelectorFromString(name)) ? element.perform(NSSelectorFromString(name))?.takeUnretainedValue() : nil }
             func text(_ name: String) -> String { ask(name).map { ($0 as? NSAttributedString)?.string ?? "\($0)" } ?? "" }
-            let own = Element(role: text("accessibilityRole"), label: text("accessibilityLabel"), title: text("accessibilityTitle"), value: text("accessibilityValue"), hint: text("accessibilityHelp"))
+            let own = Element(role: text("accessibilityRole"), label: text("accessibilityLabel"), title: text("accessibilityTitle"), value: text("accessibilityValue"), hint: text("accessibilityHelp"),
+                              isEnabled: !element.responds(to: NSSelectorFromString("isAccessibilityEnabled")) || element.value(forKey: "accessibilityEnabled") as? Bool != false)
             return [own] + (ask("accessibilityChildren") as? [AnyObject] ?? []).flatMap(read)
         }
         return read(host)
@@ -46,6 +47,15 @@ import Testing
         model.show(.needsSignIn(message: nil))
         let buttons = try await elements(of: FooterView(model: model)).filter { $0.role == "AXButton" }.map(\.label)
         #expect(buttons == [starts ? "Sign In and Play" : "Sign In"])
+    }
+
+    /// It would only end in a message that the world isn't available.
+    @Test func signingInDoesNotPromiseAWorldThatIsDown() async throws {
+        (tests.settings.lastWorld, tests.settings.playsAfterSignIn, tests.outside.saved, tests.outside.available) = ("Sting", true, nil, [])
+        let model = await tests.opened()
+        #expect(!model.signInStartsGame)
+        await model.signIn(username: "me", password: "right", remember: false)
+        #expect(model.phase == .ready && tests.outside.count("start") == 0)
     }
 
     /// The whole text would be read before anything else could be.
@@ -84,6 +94,24 @@ import Testing
         let found = try await elements(of: MainView(model: await tests.opened()))
         // macOS 27 gives it as a title.
         #expect(found.contains { [$0.label, $0.title].contains("Account: me") })
+    }
+
+    /// The menu already says that the world is unavailable, so the line below it doesn't.
+    @Test func aWorldThatIsDownCannotBePlayedOn() async throws {
+        func seen(_ model: LauncherModel) async throws -> (canPlay: [Bool], line: [String]) {
+            let found = try await elements(of: FooterView(model: model))
+            return (found.filter { $0.role == "AXButton" && $0.label == "Play" }.map(\.isEnabled), found.filter { $0.role == "AXStaticText" }.map(\.value))
+        }
+        tests.settings.lastWorld = "Sting"
+        #expect(try await seen(await tests.opened()) == ([true], ["Online. Game is up to date."]))
+        tests.outside.unreadable = ["Sting"]
+        #expect(try await seen(await tests.opened()) == ([true], ["This world couldn't be checked. Game is up to date."]))
+        (tests.outside.unreadable, tests.outside.available) = ([], [])
+        let down = await tests.opened()
+        await down.telling?.value
+        #expect(try await seen(down) == ([false], ["You'll be told when it's back."]))
+        tests.settings.tellsWhenBack = false
+        #expect(try await seen(await tests.opened()) == ([false], ["Game is up to date."]))
     }
 
     @Test func theWorldMenuSaysItsNameOnce() async throws {

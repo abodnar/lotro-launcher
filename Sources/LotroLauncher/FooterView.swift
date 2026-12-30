@@ -126,13 +126,15 @@ private extension View {
 
 private struct ReadyView: View {
     @Bindable var model: LauncherModel
-    /// The keyboard starts here. Otherwise all the news would come first.
-    @FocusState private var isPlayFocused: Bool
+    private enum Control { case world, play }
+    /// The keyboard starts at Play, or at the menu while there's nothing to play on. Otherwise all the news would come first.
+    @FocusState private var focused: Control?
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                WorldPicker(model: model).labelsHidden().frame(width: 220)
+                // Wide enough for "Meriadoc [EU-RP] (nicht verfügbar)", since only the menu says it.
+                WorldPicker(model: model).labelsHidden().frame(width: 260).focused($focused, equals: .world)
                 HStack(spacing: 6) {
                     if let problem = model.earlyProblem {
                         Label(problem.message.shown, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).lineLimit(2).helpTag(problem.message)
@@ -149,9 +151,10 @@ private struct ReadyView: View {
             Spacer()
             Button { Task { await model.play() } } label: { Text("Play").font(.title3.weight(.medium)).padding(.horizontal, 22).padding(.vertical, 3) }
                 .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                .focused($isPlayFocused)
+                .focused($focused, equals: .play)
+                .disabled(isAvailable == false)
         }
-        .onAppear { isPlayFocused = true }
+        .onAppear { focused = isAvailable == false ? .world : .play }
     }
 
     private var isAvailable: Bool? { model.isChosenWorldUp }
@@ -165,9 +168,10 @@ private struct ReadyView: View {
     }
 
     private var status: Message {
-        if let outage = model.outage, outage.advice != nil { return outage.line }
-        let world: Message = model.outage.map { "\($0.title)." } ?? (isAvailable == true ? "Online." : "This world couldn't be checked.")
         let game: Message = model.phase == .checking ? "Checking for updates…" : "Game is up to date."
+        // The menu above already says that the world is unavailable.
+        if let outage = model.outage { return outage.advice ?? game }
+        let world: Message = isAvailable == true ? "Online." : "This world couldn't be checked."
         return "\(world) \(game)"
     }
 }
