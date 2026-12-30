@@ -50,6 +50,23 @@ import Testing
         #expect(model.signInName == "typed" && !model.remembersPassword && model.selectedWorld?.id == "Peregrin [RP]")
     }
 
+    /// The window may stay open for days, and SSG changes its notices during maintenance.
+    @Test func theNewsIsReadAgainEveryFiveMinutes() async {
+        let model = await openedWhileDown(), asked = "news \(GameLanguage.english)"
+        outside.news[0] = NewsItem(id: "1", title: "Changed", link: outside.news[0].link, date: .distantPast, summary: "")
+        await refreshed(model, after: 299)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 1 && model.news.first?.title == "News")
+        await refreshed(model, after: 60)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 2 && model.news.first?.title == "Changed")
+        // An empty list is more likely a mistake than no news at all.
+        outside.news = []
+        await refreshed(model)
+        await model.loadingNews?.value
+        #expect(outside.count(asked) == 3 && model.news.first?.title == "Changed")
+    }
+
     @Test func aWorldThatCannotBeReadKeepsItsStatus() async {
         let model = await tests.opened()
         outside.unreadable = ["Grond [EU]", "Sting", "Peregrin [RP]"]

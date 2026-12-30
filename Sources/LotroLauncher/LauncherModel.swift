@@ -284,6 +284,7 @@ struct FileDamage: Equatable {
     @ObservationIgnored private var isAskingServers = false
     /// When the last reading started, even if it failed.
     @ObservationIgnored private var lastReading: Date?
+    @ObservationIgnored private var lastNews: Date?
     /// How often in a row nothing answered although this Mac is online.
     @ObservationIgnored private var silences = 0
     /// Why the server information couldn't be loaded.
@@ -403,6 +404,7 @@ struct FileDamage: Equatable {
             serversAreDown = false
             worlds = center.worlds
             links = LauncherLinks(config, language: settings.gameLanguage)
+            lastNews = services.now()
             async let latest = try? services.news(config, settings.gameLanguage)
             await readWorlds(services)
             news = await latest ?? news
@@ -470,8 +472,22 @@ struct FileDamage: Equatable {
         guard phase.isSettled, let world = selectedWorld else { return }
         let wasDown = availability[world.id] == false
         await readWorlds(services)
+        refreshNews(services)
         guard wasDown, availability[world.id] == true, !isQuitting else { return }
         if phase == .patchServerSilent || phase == .error(Self.unavailable(world)) { await retry() }
+    }
+
+    /// The window may stay open for days, and SSG changes its notices during maintenance.
+    private func refreshNews(_ services: LauncherServices) {
+        guard !isQuitting, !isBullroarer, let config, services.now().timeIntervalSince(lastNews ?? .distantPast) >= 300 else { return }
+        lastNews = services.now()
+        let language = settings.gameLanguage
+        loadingNews = Task {
+            // An empty list is more likely a mistake than no news at all.
+            guard let latest = try? await services.news(config, language), !latest.isEmpty, latest != news,
+                  !Task.isCancelled, !isBullroarer, settings.gameLanguage == language else { return }
+            news = latest
+        }
     }
 
     /// Opens as usual once the servers answer. Until then, nothing in the window moves.
