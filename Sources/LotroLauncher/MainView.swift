@@ -4,6 +4,8 @@ import SwiftUI
 struct MainView: View {
     let model: LauncherModel
 
+    @State private var isShowingAlerts = false
+
     var body: some View {
         HStack(spacing: 0) {
             BannerView(source: model.links.banner, target: model.links.bannerTarget).frame(width: 304).focusSection()
@@ -46,7 +48,13 @@ struct MainView: View {
             if model.offersBullroarerDeletion { Task { offerBullroarerDeletion(model) } }
         }
         .onChange(of: model.alert?.id, initial: true) {
-            if model.alert != nil { Task { showAlert(model) } }
+            // Whoever shows one goes on with the next.
+            guard model.alert != nil, !isShowingAlerts else { return }
+            isShowingAlerts = true
+            Task {
+                await showAlert(model)
+                isShowingAlerts = false
+            }
         }
     }
 }

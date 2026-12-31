@@ -48,9 +48,21 @@ import Testing
         let item = try #require(try parseNews(feed(link: "<link>https://www.lotro.com/a</link>")).first)
         #expect(item.category == category && item.isAlert == isAlert && item.link.absoluteString == "https://www.lotro.com/a")
         // An alert isn't lost if its link can't be used.
-        for link in ["", "<link>http://www.lotro.com/a</link>", "<link>javascript:x</link>"] {
+        for link in ["", "<link>http://www.lotro.com/a</link>", "<link>javascript:x</link>", "<link>https:///x</link>", "<link>https:foo</link>"] {
             #expect(try parseNews(feed(link: link)).map(\.link.absoluteString) == (isAlert ? ["https://www.lotro.com/home/news"] : []))
         }
+    }
+
+    @Test func noAlertIsLostToAnotherItem() throws {
+        func item(_ link: String, _ category: String, day: Int) -> String {
+            "<item><title>T</title><link>\(link)</link>\(category)<pubDate>Thu, \(day) Dec 2026 08:00:00 -0800</pubDate></item>"
+        }
+        func news(_ items: String...) throws -> [NewsItem] { try parseNews(Data("<rss>\(items.joined())</rss>".utf8)) }
+        let mark = "<category>high</category>", page = "https://www.lotro.com/a"
+        #expect(try news(item(page, "", day: 24), item(page, mark, day: 24)).map(\.isAlert) == [true])
+        #expect(try news(item(page, mark, day: 24), item(page, "", day: 24)).map(\.isAlert) == [true])
+        // The same title on two days, without a link to tell them apart.
+        #expect(Set(try news(item("", mark, day: 23), item("", mark, day: 24)).map(\.id)).count == 2)
     }
 
     @Test func somethingElseIsNotAFeed() {

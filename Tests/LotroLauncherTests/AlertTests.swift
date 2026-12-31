@@ -9,7 +9,7 @@ import Testing
     var outside: Outside { tests.outside }
 
     func item(_ title: String, _ category: String, day: Double) -> NewsItem {
-        NewsItem(id: title, title: title, link: URL(string: "https://www.lotro.com/a")!, date: Date(timeIntervalSince1970: day * 86400), summary: "S", category: category)
+        NewsItem(id: title, title: title, link: URL(string: "https://www.lotro.com/a")!, date: outside.clock.addingTimeInterval((day - 6) * 86400), summary: "S", category: category)
     }
 
     @Test func eachIsShownOnceAndTheOldestFirst() async throws {
@@ -22,8 +22,58 @@ import Testing
         #expect(model.alert == nil)
         // Nor the next time.
         #expect(await tests.opened().alert == nil)
-        outside.news.append(item("Newer", "High", day: 5))
-        #expect(await tests.opened().alert?.title == "Newer")
+        // Whatever its date is.
+        outside.news.append(item("Late", "High", day: 2))
+        #expect(await tests.opened().alert?.title == "Late")
+    }
+
+    @Test func twoOfTheSameMomentAreBothShown() async throws {
+        outside.news = [item("A", "high", day: 3), item("B", "high", day: 3)]
+        let model = await tests.opened()
+        var shown: [String] = []
+        while let alert = model.alert, shown.count < 5 { shown.append(alert.title); model.finish(alert) }
+        #expect(shown.sorted() == ["A", "B"])
+    }
+
+    /// Someone new shouldn't get months of them.
+    @Test func whatIsOlderThanAWeekStaysInTheList() async {
+        outside.news = [item("Old", "high", day: -1.01)]
+        #expect(await tests.opened().alert == nil)
+        outside.news = [item("Recent", "high", day: -0.99)]
+        #expect(await tests.opened().alert != nil)
+    }
+
+    /// The rest of the launcher has to go on while a sheet waits for someone.
+    @Test func aSheetShowsEachInTurnAndStopsNothing() async throws {
+        outside.news = [item("First", "high", day: 1), item("Second", "high", day: 2)]
+        let model = await tests.opened()
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 600, height: 400), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.close() }
+        let busy = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 50), styleMask: .titled, backing: .buffered, defer: false)
+        busy.isReleasedWhenClosed = false
+        window.beginSheet(busy, completionHandler: nil)
+        var opened: [URL] = [], waits = 0
+        let showing = Task {
+            await showAlert(model, in: { window }, pause: { waits += 1; try await Task.sleep(for: .milliseconds(10)) }, open: { opened.append($0) })
+        }
+        func sheet(_ isWanted: (NSWindow?) -> Bool) async throws -> NSWindow? {
+            for _ in 0..<500 where !isWanted(window.attachedSheet) { try await Task.sleep(for: .milliseconds(10)) }
+            return window.attachedSheet
+        }
+        // It waits for the question that's there already.
+        while waits < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(window.attachedSheet === busy)
+        window.endSheet(busy)
+        let first = try #require(try await sheet { $0 != nil && $0 !== busy })
+        #expect(!first.preventsApplicationTerminationWhenModal && NSApp.modalWindow == nil && model.alert?.title == "First")
+        window.endSheet(first, returnCode: .alertFirstButtonReturn)
+        let second = try #require(try await sheet { $0 != nil && $0 !== first })
+        #expect(model.alert?.title == "Second" && opened.isEmpty)
+        window.endSheet(second, returnCode: .alertSecondButtonReturn)
+        await showing.value
+        #expect(model.alert == nil && opened.count == 1)
     }
 
     @Test func oneThatComesWhileTheWindowIsOpenIsShownToo() async {
@@ -60,9 +110,14 @@ import Testing
         outside.clock += 300
         await model.refreshWorlds(ifOlderThan: 60)
         await model.loadingNews?.value
+        // Marked only later.
+        outside.news[1] = item("Plain", "fatal", day: 2)
+        outside.clock += 300
+        await model.refreshWorlds(ifOlderThan: 60)
+        await model.loadingNews?.value
         let file = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == "log" })
         let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { $0.contains("News marked") }
-        #expect(lines.count == 2 && lines[0].hasSuffix("News marked \"Events\": Odd one") && lines[1].hasSuffix("News marked \"high\": Now"))
+        #expect(lines.map { $0.split(separator: "News marked ").last! } == ["\"Events\": Odd one", "\"high\": Now", "\"fatal\": Plain"])
     }
 
     @Test func returnAndEscOnlyCloseIt() {

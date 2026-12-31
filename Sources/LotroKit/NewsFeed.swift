@@ -27,21 +27,34 @@ public func parseNews(_ data: Data) throws -> [NewsItem] {
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
     format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
-    var seen: Set<String> = []
-    return try XML.parse(data).all("item").compactMap { item in
+    var items: [NewsItem] = [], places: [String: Int] = [:]
+    for item in try XML.parse(data).all("item") {
         let detail = item.text("description") ?? "", category = item.all("category").compactMap(\.stringValue).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let title = item.text("title"), let published = item.text("pubDate"), let date = format.date(from: published) else { continue }
         // Bullroarer's items have a link only in their text.
         var address = item.text("link") ?? detail.firstMatch(of: /href=.(https:[^\x22\x27]+)/).map { String($0.1) } ?? ""
-        // An alert is too important to leave out only because of its link.
-        if NewsItem.isAlert(category), URL(string: address)?.scheme != "https" { address = "https://www.lotro.com/home/news" }
-        guard let title = item.text("title"), let link = URL(string: address), link.scheme == "https", link.host != nil,
-              let date = item.text("pubDate").flatMap(format.date(from:))
-        else { return nil }
-        // The feed sometimes lists the same post twice.
-        let id = "\(address) \(title)"
-        guard seen.insert(id).inserted else { return nil }
-        return NewsItem(id: id, title: title, link: link, date: date, summary: plainText(detail), category: category)
+        var id = "\(address) \(title)", link = usable(address)
+        if link == nil, NewsItem.isAlert(category) {
+            // An alert is too important to leave out only because of its link.
+            address = "https://www.lotro.com/home/news"
+            (id, link) = ("\(address) \(title) \(published)", usable(address))
+        }
+        guard let link else { continue }
+        let new = NewsItem(id: id, title: title, link: link, date: date, summary: plainText(detail), category: category)
+        // The feed sometimes lists the same post twice. The mark may be on either.
+        if let place = places[id] {
+            if new.isAlert, !items[place].isAlert { items[place] = new }
+        } else {
+            places[id] = items.count
+            items.append(new)
+        }
     }
+    return items
+}
+
+private func usable(_ address: String) -> URL? {
+    guard let link = URL(string: address), link.scheme == "https", link.host?.isEmpty == false else { return nil }
+    return link
 }
 
 private func plainText(_ html: String) -> String {

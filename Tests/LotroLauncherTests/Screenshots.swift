@@ -148,8 +148,8 @@ import Testing
             alert.outside.available = ["Sting", "Peregrin"]
             alert.outside.news = [NewsItem(id: "a", title: "Game Worlds Unavailable", link: URL(string: "https://www.lotro.com")!, date: .now, summary: "The game worlds are closed for emergency maintenance.", category: "high"),
                                   NewsItem(id: "b", title: "LOTRO Sales", link: URL(string: "https://www.lotro.com")!, date: .now, summary: "Here are this week's sales!")]
-            // Its window would wait for a click.
-            alert.settings.lastAlert = .distantFuture
+            // Its sheet would cover the rest.
+            alert.settings.readAlerts = ["a"]
             try await draw(await opened(alert), "alert")
             let down = tests()
             try await draw(await opened(down), "down")

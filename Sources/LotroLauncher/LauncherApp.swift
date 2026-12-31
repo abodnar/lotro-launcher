@@ -58,7 +58,8 @@ import SwiftUI
             return confirmQuitting() ? .terminateNow : .terminateCancel
         }
         model.isQuitting = true
-        sender.windows.filter(\.isVisible).forEach { $0.orderOut(nil) }
+        // A sheet goes with its window. Hidden by itself, it would never be answered.
+        sender.windows.filter { $0.isVisible && $0.sheetParent == nil }.forEach { $0.orderOut(nil) }
         model.onPhaseChange = { [weak self] phase in
             if case .updating = phase { self?.finishWaiting(asking: true) } else if !phase.usesGameFiles { self?.finishWaiting(asking: false) }
         }
@@ -88,7 +89,7 @@ import SwiftUI
 }
 
 @MainActor func showMainWindow() {
-    let window = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    let window = mainWindow()
     window?.deminiaturize(nil)
     window?.makeKeyAndOrderFront(nil)
     NSApp.activate()
@@ -167,13 +168,25 @@ struct LauncherCommands: Commands {
 }
 
 /// Shows what SSG marked as important, until it's been read.
-@MainActor func showAlert(_ model: LauncherModel) {
-    // It may have changed since.
-    guard let item = model.alert else { return }
-    let opensPage = run(alertWindow(item)) == .alertSecondButtonReturn
-    model.finish(item)
-    if opensPage { NSWorkspace.shared.open(item.link) }
+/// It's a sheet, because a window of its own would stop everything else until someone clicks, such as watching for a world to come back.
+@MainActor func showAlert(_ model: LauncherModel, in window: @MainActor () -> NSWindow? = mainWindow, pause: () async throws -> Void = { try await Task.sleep(for: .seconds(1)) },
+                          open: (URL) -> Void = { NSWorkspace.shared.open($0) }) async {
+    while let item = model.alert {
+        // Another question may be open, and the same key would answer both.
+        guard let window = window(), window.isVisible, window.attachedSheet == nil, NSApp.modalWindow == nil else {
+            guard (try? await pause()) != nil else { return }
+            continue
+        }
+        let alert = alertWindow(item)
+        let escape = pressFirstButton(of: alert)
+        let answer = await alert.beginSheetModal(for: window)
+        if let escape { NSEvent.removeMonitor(escape) }
+        model.finish(item)
+        if answer == .alertSecondButtonReturn { open(item.link) }
+    }
 }
+
+@MainActor func mainWindow() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
 
 @MainActor func alertWindow(_ item: NewsItem) -> NSAlert {
     let alert = NSAlert()
@@ -182,6 +195,8 @@ struct LauncherCommands: Commands {
     alert.informativeText = item.summary.count > 600 ? item.summary.prefix(600) + "…" : item.summary
     alert.addButton(withTitle: Message("OK").shown)
     alert.addButton(withTitle: Message("Read More").shown)
+    // Quitting is fine without an answer. The alert comes back next time.
+    alert.window.preventsApplicationTerminationWhenModal = false
     return alert
 }
 
@@ -197,13 +212,18 @@ struct LauncherCommands: Commands {
 
 /// Esc chooses the first button here, as Return does. A button can have only one key.
 @MainActor func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
-    let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-        guard event.keyCode == 53 else { return event }
+    let escape = pressFirstButton(of: alert)
+    defer { if let escape { NSEvent.removeMonitor(escape) } }
+    return alert.runModal()
+}
+
+/// For as long as the result isn't removed.
+@MainActor private func pressFirstButton(of alert: NSAlert) -> Any? {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard event.keyCode == 53, event.window === alert.window else { return event }
         MainActor.assumeIsolated { alert.buttons.first?.performClick(nil) }
         return nil
     }
-    defer { if let escape { NSEvent.removeMonitor(escape) } }
-    return alert.runModal()
 }
 
 @MainActor private func delete(_ model: LauncherModel) {
