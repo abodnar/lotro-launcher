@@ -146,8 +146,12 @@ Inside an app, macOS refuses such a certificate before the app is asked. `NSExce
 
 ## Signing in and starting the game
 
-1. `LoginAccount` (SOAP) returns a ticket and the account's subscriptions.
-2. `TakeANumber` gives a place in the world's queue. Repeating it with the same ticket reports the same place, so waiting means asking again every 20 seconds until the number served reaches yours. Asking too often is refused. In `HResult`, only the top bit means failure.
+1. `LoginAccount` (SOAP) returns a ticket and the account's subscriptions. Each has a `Status`: `Active`, `VIP`, `notVIP`, `Suspended`, `Expired`, `ExpiredTrial` or `Banned`. The official launcher turns away only `Banned`, and shows it as "Inaccessible".
+2. `TakeANumber` gives a place in the world's queue. Repeating it with the same ticket reports the same place, so waiting means asking again every 20 seconds until the number served reaches yours. Asking too often is refused. In `HResult`, only the top bit means failure. A world may have several queues. The official launcher picks one at random.
 3. The configuration's `GameClient.WIN32.ArgTemplate` is filled in and passed to `x64\lotroclient64.exe` or `lotroclient.exe`. Adding `--safe` resets the display settings.
+
+A ticket expires. [SSG's description of the service](https://gls.lotro.com/GLS.AuthServer/Service.asmx) says to use `RefreshTicket` to keep one for longer than a few minutes, but not how long either kind lasts. The official launcher first does that after 3 hours, half of the configuration's `glsticketlifetime`. This one does it every hour while someone is signed in and not playing, and before playing if the ticket is older than that. If it's refused, the person signs in again. `swift run lotro-probe ticket` measures how long tickets last. It takes hours, and prints no ticket.
+
+When the patch server doesn't answer, the official launcher tries again every minute (`PatchConnectRetryInterval`). Here each try starts the patcher in CrossOver, so it's after a minute and then every 5.
 
 The ticket is a command-line argument, so other programs running as the same user can see it briefly. That's SSG's design, and the official launcher does the same.

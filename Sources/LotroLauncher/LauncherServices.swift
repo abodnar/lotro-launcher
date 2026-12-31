@@ -26,6 +26,8 @@ struct LauncherServices: Sendable {
     var lastPlayedWorld: @Sendable () -> String?
 
     var login: @Sendable (_ server: URL, _ username: String, _ password: Password) async throws -> Session
+    /// Makes a sign-in last longer.
+    var renew: @Sendable (Session, _ server: URL) async throws -> Session
     var queue: @Sendable (LaunchRequest, _ onPosition: @escaping @Sendable (Int) -> Void) async throws -> Void
 
     var preview: @Sendable (_ patchServer: String, GameLanguage) async throws -> Bool

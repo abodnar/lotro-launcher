@@ -489,11 +489,39 @@ import Testing
         #expect(told == ["notify Sting is back"] && model.phase == .ready)
     }
 
-    @Test func aSilentPatchServerAloneIsLeftToThePerson() async {
-        outside.results = [.offline, .upToDate]
+    /// SSG's launcher does it every minute. Here each try starts the patcher in CrossOver, so it's less often after the first.
+    @Test func aSilentPatchServerIsTriedAgainByItself() async {
+        outside.results = [.offline, .offline, .offline, .upToDate]
         let model = await opened()
-        await refreshed(model)
-        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 1 && told.isEmpty)
+        func wait(_ seconds: TimeInterval) async -> Int {
+            outside.clock += seconds
+            await model.retryPatchServer()
+            return outside.count("update p:1")
+        }
+        #expect(await wait(59) == 1)
+        #expect(await wait(1) == 2 && model.phase == .patchServerSilent && model.status.isRetryingItself)
+        #expect(await wait(299) == 2)
+        #expect(await wait(1) == 3 && model.phase == .patchServerSilent)
+        await model.retry()
+        #expect(model.phase == .ready && !model.status.isRetryingItself && told.isEmpty)
+        #expect(await wait(9999) == 4)
+    }
+
+    /// While the world is down, its return is what's waited for.
+    @Test func aSilentPatchServerIsNotTriedWhileTheWorldIsDownOrTheAppQuits() async {
+        outside.results = [.offline, .upToDate]
+        let down = await openedWhileDown()
+        outside.clock += 9999
+        await down.retryPatchServer()
+        #expect(outside.count("update p:1") == 1)
+        outside.results = [.offline, .upToDate]
+        outside.available = ["Sting"]
+        let model = await opened()
+        let before = outside.count("update p:1")
+        model.isQuitting = true
+        outside.clock += 9999
+        await model.retryPatchServer()
+        #expect(outside.count("update p:1") == before)
     }
 
     @Test func theServersAreNotAskedWhileQuittingOrTwiceAtOnce() async {

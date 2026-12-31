@@ -17,7 +17,7 @@ There's no ready-made download because macOS blocks apps from the internet that 
 
 ## Testing
 
-`swift test` uses no network and no real game. On GitHub, a compiler warning fails the macOS 15 job; `swift test -Xswiftc -warnings-as-errors` does the same on your Mac. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `bullroarer`, `test-server`, `loading-screens`, `times`, `touchid` and `detect`.
+`swift test` uses no network and no real game. On GitHub, a compiler warning fails the macOS 15 job; `swift test -Xswiftc -warnings-as-errors` does the same on your Mac. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `ticket`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `bullroarer`, `test-server`, `loading-screens`, `times`, `touchid` and `detect`.
 
 `bullroarer` sets up the test server's game in a folder of its own, updates it twice and deletes it again. It downloads 47 GB. `test-server` shows whether the expired certificate is accepted. macOS is stricter inside an app, so also run it there: put the built `lotro-probe` into a copy of the finished app, in place of the launcher, and sign the copy again.
 

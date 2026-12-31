@@ -48,6 +48,9 @@ final class Outside: @unchecked Sendable {
     var unlockError: CredentialError?
     var duringUnlock: @MainActor () async -> Void = {}
     var loginError: LoginError?
+    /// Why a ticket can't be renewed.
+    var renewError: LoginError?
+    var duringRenewal: @MainActor () async -> Void = {}
     var ticket = "T"
     var activity: ActivityLog?
     var subscriptions = [Subscription(id: "S1", title: "One")]
@@ -156,6 +159,12 @@ struct FakeCredentials: CredentialStore {
                 await outside.duringLogin()
                 if let error = outside.loginError { throw error }
                 return Session(ticket: outside.ticket, subscriptions: outside.subscriptions)
+            },
+            renew: { session, _ in
+                outside.note("renew \(session.ticket)")
+                await outside.duringRenewal()
+                if let error = outside.renewError { throw error }
+                return Session(ticket: session.ticket + "+", subscriptions: session.subscriptions)
             },
             queue: { _, onPosition in
                 outside.positions.forEach(onPosition)

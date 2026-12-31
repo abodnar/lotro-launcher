@@ -49,7 +49,7 @@ import Testing
         #expect(said(Self.updating, .updateFailed("Broken.")) == "! The update didn't finish. Broken.")
         #expect(said(.checking, .error("Broken.")) == "! Something went wrong. Broken.")
         #expect(said(.checking, .missing(.crossOverMissing)) == "! CrossOver wasn't found. LOTRO is a Windows game and needs CrossOver to run.")
-        #expect(said(.checking, .patchServerSilent) == "! LOTRO's patch server isn't answering. The game wasn't changed. Try again in a few minutes.")
+        #expect(said(.checking, .patchServerSilent) == "! LOTRO's patch server isn't answering. The game wasn't changed. The launcher keeps trying.")
         #expect(said(.checking, .offline) == "! LOTRO's servers can't be reached. Check your internet connection. They may also be down for maintenance.")
         #expect(said(.downloadingLanguage(.german, done: 1, total: 9), .languageFailed(.german, "Broken.")) == "! German wasn't added. Broken. The game is still in English.")
     }

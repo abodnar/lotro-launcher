@@ -4,7 +4,25 @@ public struct Subscription: Sendable, Equatable, Identifiable {
     /// The name the game expects on its command line.
     public let id: String
     public let title: String
-    public init(id: String, title: String) { self.id = id; self.title = title }
+    public let standing: Standing
+    public init(id: String, title: String, standing: Standing = .active) { (self.id, self.title, self.standing) = (id, title, standing) }
+
+    /// What SSG says about it. LOTRO is free to play, so its own launcher turns away only the banned.
+    public enum Standing: String, Sendable {
+        case active, suspended, expired, expiredTrial, banned, unknown
+
+        init(_ word: String) {
+            self = switch word.lowercased() {
+            case "active", "vip", "notvip": .active
+            case "suspended": .suspended
+            case "expired": .expired
+            case "expiredtrial": .expiredTrial
+            case "banned": .banned
+            default: .unknown
+            }
+        }
+    }
+    public var canPlay: Bool { standing != .banned }
 }
 
 /// A password. Nothing outside LotroKit can read it: the app can only hold it, hand it on, and compare it as a whole with another.
@@ -67,8 +85,25 @@ public struct LoginClient: Sendable {
     public init(http: any HTTP) { self.http = http }
 
     public func login(server: URL, username: String, password: Password) async throws -> Session {
-        let request = soapRequest(to: try loginServer(server), action: "LoginAccount",
-                                  fields: [("username", username), ("password", password.revealed), ("additionalInfo", "")])
+        let root = try await ask(server, "LoginAccount", [("username", username), ("password", password.revealed), ("additionalInfo", "")])
+        guard let ticket = root.text("Ticket"), !ticket.isEmpty else { throw LoginError.badReply }
+        let subscriptions = root.all("GameSubscription").compactMap { entry -> Subscription? in
+            guard entry.text("Game") == "LOTRO", let name = entry.text("Name"), !name.isEmpty else { return nil }
+            return Subscription(id: name, title: entry.text("Description") ?? name, standing: .init(entry.text("Status") ?? ""))
+        }
+        guard !subscriptions.isEmpty else { throw LoginError.noSubscription }
+        return Session(ticket: ticket, subscriptions: subscriptions)
+    }
+
+    /// Trades a ticket that's still good for one that lasts longer, without the password. An expired one is `rejected`.
+    public func renew(_ session: Session, server: URL) async throws -> Session {
+        let root = try await ask(server, "RefreshTicket", [("ticket", session.ticket)])
+        guard let ticket = root.text("RefreshTicketResult"), !ticket.isEmpty else { throw LoginError.badReply }
+        return Session(ticket: ticket, subscriptions: session.subscriptions)
+    }
+
+    private func ask(_ server: URL, _ action: String, _ fields: [(String, String)]) async throws -> XMLElement {
+        let request = soapRequest(to: try loginServer(server), action: action, fields: fields)
         let data: Data
         do {
             (data, _) = try await http.send(request)
@@ -81,12 +116,6 @@ public struct LoginClient: Sendable {
         if let fault = root.text("faultstring") {
             throw LoginError.rejected(message: fault.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
         }
-        guard let ticket = root.text("Ticket"), !ticket.isEmpty else { throw LoginError.badReply }
-        let subscriptions = root.all("GameSubscription").compactMap { entry -> Subscription? in
-            guard entry.text("Game") == "LOTRO", let name = entry.text("Name"), !name.isEmpty else { return nil }
-            return Subscription(id: name, title: entry.text("Description") ?? name)
-        }
-        guard !subscriptions.isEmpty else { throw LoginError.noSubscription }
-        return Session(ticket: ticket, subscriptions: subscriptions)
+        return root
     }
 }

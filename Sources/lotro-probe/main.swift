@@ -64,6 +64,36 @@ func secrets(_ username: String, _ password: Password) -> ActivityLog {
     return log
 }
 
+/// How long a ticket can still be renewed, both the first one and one from a renewal. Signs in once, and never plays.
+func measureTickets() async throws {
+    let center = try await ServerClient(http: URLSessionHTTP()).datacenter(), client = LoginClient(http: URLSessionHTTP())
+    let (username, password) = try credentials()
+    let hidden = secrets(username, password)
+    let first = try await client.login(server: center.authServer, username: username, password: password), start = Date.now
+    hidden.hide(first)
+    let second = try await client.renew(first, server: center.authServer)
+    hidden.hide(second)
+    print("Signed in, and renewed once. Leave this open and the Mac awake. It ends by itself, after 25 hours at most. Control-C stops it.")
+    // Only sleep from doing nothing is prevented. Closing the lid still pauses the measurement, but the ages stay right.
+    let awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Measuring how long a sign-in lasts")
+    defer { ProcessInfo.processInfo.endActivity(awake) }
+    var alive = [("first ticket", first), ("renewed ticket", second)]
+    for minutes in [1, 5, 10, 20, 30, 45, 60, 90] + stride(from: 120, through: 1500, by: 30) {
+        while Date.now < start.addingTimeInterval(Double(minutes) * 60) { try await Task.sleep(for: .seconds(5)) }
+        for (name, session) in alive {
+            let age = Int(Date.now.timeIntervalSince(start) / 60)
+            do {
+                hidden.hide(try await client.renew(session, server: center.authServer))
+                print("\(age) min: \(name) still good")
+            } catch LoginError.rejected(let message) {
+                print("\(age) min: \(name) refused: \(hidden.clean(message))")
+                alive.removeAll { $0.0 == name }
+            } catch { print("\(age) min: \(name) not tested: \(error)") }
+        }
+        if alive.isEmpty { return }
+    }
+}
+
 func findGame() throws -> GameInstall {
     try GameInstall.locate(crossOver: URL(filePath: "/Applications/CrossOver.app"),
                            bottles: URL.applicationSupportDirectory.appending(path: "CrossOver/Bottles"))
@@ -437,6 +467,7 @@ do {
             let session = try await LoginClient(http: ShapePrinter(hidden: secrets(username, password))).login(server: center.authServer, username: username, password: password)
             print("Signed in. LOTRO subscriptions: \(session.subscriptions.count)")
         } catch LoginError.rejected { print("Rejected, as shown above.") }
+    case "ticket": try await measureTickets()
     case "loading-screens":
         // Into an empty folder, never the game's.
         let http = URLSessionHTTP(), client = ServerClient(http: http), clock = ContinuousClock()
@@ -498,7 +529,7 @@ do {
     case "check-files": try await checkFiles(in: CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) })
     case "detect":
         while true { print(try SystemProcessRunner().gameProcess()); try await Task.sleep(for: .seconds(1)) }
-    default: print("Usage: lotro-probe worlds | login | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | repair-clone <file> [folder] | check-files [folder] | bullroarer | test-server | loading-screens | times | touchid | detect")
+    default: print("Usage: lotro-probe worlds | login | ticket | play <world> | patch-clone [server] | patch-old <folder> | language-clone de|fr <folder> | repair-clone <file> [folder] | check-files [folder] | bullroarer | test-server | loading-screens | times | touchid | detect")
     }
 } catch LoginError.rejected {
     // The server's message could repeat the username.

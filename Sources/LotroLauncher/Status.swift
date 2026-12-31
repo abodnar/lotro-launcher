@@ -11,6 +11,8 @@ struct Status: Equatable {
     var serversAreDown = false, willTell = false
     var gameLanguage = GameLanguage.english
     var isBullroarer = false
+    /// Whether the launcher tries to reach the patch server without being asked.
+    var isRetryingItself = false
 
     /// The same words for the eye and for VoiceOver.
     var words: (title: Message, detail: Message?) { (isBullroarer ? bullroarerWords : nil) ?? normalWords }
@@ -25,7 +27,7 @@ struct Status: Equatable {
         case .ready: ("Ready to play on Bullroarer.", nil)
         case .starting: ("Starting Bullroarer…", nil)
         case .playing: ("Bullroarer is running", "Leave the launcher open. It puts your normal game settings back when you're done.")
-        case .patchServerSilent: ("Bullroarer's patch server isn't answering", "The game wasn't changed. Try again in a few minutes.")
+        case .patchServerSilent: ("Bullroarer's patch server isn't answering", "The game wasn't changed. The launcher keeps trying.")
         case .bullroarerNeeded(let plan):
             switch plan.reason {
             case .first: ("Download Bullroarer (\(bytes: plan.downloadSize))?", "It's SSG's test server, with its own characters and its own copy of the game. You'll need \(bytes: plan.spaceNeeded) of free space. You can delete it at any time.")
@@ -74,7 +76,7 @@ struct Status: Equatable {
         case .busy(let process): ("\(LauncherModel.name(of: process)) is running. Waiting for it to finish…", nil)
         case .offline where serversAreDown: (outage?.title ?? "", outage?.advice ?? "Its servers aren't working right now. They may be down for maintenance.")
         case .offline: ("LOTRO's servers can't be reached", "Check your internet connection. They may also be down for maintenance.")
-        case .patchServerSilent: ("LOTRO's patch server isn't answering", outage?.line ?? "The game wasn't changed. Try again in a few minutes.")
+        case .patchServerSilent: ("LOTRO's patch server isn't answering", outage?.line ?? "The game wasn't changed. The launcher keeps trying.")
         case .error(let reason): ("Something went wrong", reason)
         case .bullroarerNeeded, .downloadingBullroarer, .bullroarerFailed: ("Bullroarer", nil)
         }
