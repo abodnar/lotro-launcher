@@ -70,6 +70,8 @@ Bullroarer is where SSG tests new versions of the game. It's open only at times,
 
 LOTRO's own patcher does the updating, out of sight. The launcher copies the game first, so you can go back if something goes wrong. The copy is instant, and takes up space only as the update changes the game.
 
+It checks for updates when you open it. Play checks again first if an update may have come out since then, such as after your world was down.
+
 - **Going back:** choose **Game > Restore Backup**. You'll need to update again before playing. A backup is kept for a week, or until the next update replaces it.
 - **Checking the game:** choose **Game > Check Game Files…**. It reads all of the game's data, which takes about a minute, and changes nothing.
 - **Repairing the game:** if files are damaged or missing, the launcher offers to download new ones. It says how much that is first, and needs another 5 GB free while it works. You can cancel the download and resume within a week. A backup is made before anything is replaced, so it can take up to a week to get the old files' space back.

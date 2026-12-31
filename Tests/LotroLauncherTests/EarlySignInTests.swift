@@ -166,7 +166,7 @@ import Testing
 
     @Test func aLaterCheckBeforePlayingCanBeCancelled() async {
         let model = await tests.opened()
-        outside.clock += 7200
+        outside.clock += 7 * 3600
         outside.duringCheck = {
             #expect(model.early == .waiting && !model.offersPlay)
             model.cancelEarlyPlay()

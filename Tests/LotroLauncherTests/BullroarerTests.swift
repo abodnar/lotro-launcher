@@ -140,6 +140,18 @@ final class TestServer: @unchecked Sendable {
         #expect(!outside.events.dropFirst(before).contains { $0.hasPrefix("update") })
     }
 
+    /// Its updates come at any time, unlike the normal game's.
+    @Test func itIsCheckedAgainAfterAnHour() async {
+        let (model, events) = await chosen()
+        func checks() -> Int { events().filter { $0 == "br update b:1" }.count }
+        outside.clock += 59 * 60
+        await model.play()
+        #expect(checks() == 1)
+        outside.clock += 2 * 60
+        await model.play()
+        #expect(checks() == 2 && events().filter { $0 == "br start" }.count == 2)
+    }
+
     @Test func theLastWorldAndSubscriptionStayTheAccounts() async {
         outside.subscriptions.append(Subscription(id: "S2", title: "Two"))
         tests.settings.accountID = "id me"
