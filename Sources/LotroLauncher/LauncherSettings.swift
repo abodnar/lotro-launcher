@@ -29,6 +29,8 @@ struct AccountChoices: Equatable {
     var crossOverPath: String? { didSet { store.set(crossOverPath, forKey: "crossOverPath") } }
     /// What was seen of SSG's test server.
     var bullroarer: BullroarerWatch.History { didSet { store.set(try? JSONEncoder().encode(bullroarer), forKey: "bullroarer") } }
+    /// The alerts from SSG that have been read, by their IDs.
+    var readAlerts: [String] { didSet { store.set(readAlerts, forKey: "readAlerts") } }
     var bottlesPath: String? { didSet { store.set(bottlesPath, forKey: "bottlesPath") } }
 
     /// The saved account that was chosen last.
@@ -55,6 +57,7 @@ struct AccountChoices: Equatable {
         subscriptionID = store.string(forKey: "subscriptionID")
         crossOverPath = store.string(forKey: "crossOverPath")
         bullroarer = store.data(forKey: "bullroarer").flatMap { try? JSONDecoder().decode(BullroarerWatch.History.self, from: $0) } ?? .init()
+        readAlerts = store.stringArray(forKey: "readAlerts") ?? []
         bottlesPath = store.string(forKey: "bottlesPath")
         accountID = store.string(forKey: "account")
         accountChoices = store.dictionary(forKey: "accountChoices") as? [String: [String: String]] ?? [:]

@@ -183,7 +183,25 @@ struct FileDamage: Equatable {
         Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: chosenWorld, outage: outage,
                serversAreDown: serversAreDown && !isBullroarer, willTell: willTell, gameLanguage: settings.gameLanguage, isBullroarer: isBullroarer)
     }
-    private(set) var news: [NewsItem] = []
+    private(set) var news: [NewsItem] = [] {
+        didSet {
+            // A mark may be added later.
+            let known = Set(oldValue.map { [$0.id, $0.category] })
+            for item in news where !item.category.isEmpty && !known.contains([item.id, item.category]) { log?.note("News marked \"\(item.category)\": \(item.title)") }
+        }
+    }
+    /// The oldest alert from SSG that nobody has read yet. Not in the middle of something else, such as starting the game.
+    var alert: NewsItem? {
+        guard phase.isSettled, early == .idle, !isBullroarer, !isQuitting, let services else { return nil }
+        // The feed goes back months, and what was urgent then isn't now.
+        let oldest = services.now().addingTimeInterval(-7 * 86400)
+        return news.filter { $0.isAlert && $0.date > oldest && !settings.readAlerts.contains($0.id) }.min { $0.date < $1.date }
+    }
+    func finish(_ alert: NewsItem) {
+        log?.note("Alert read: \(alert.title)")
+        // Those of other game languages stay in the list. It just mustn't grow forever.
+        settings.readAlerts = (settings.readAlerts + [alert.id]).suffix(100)
+    }
     private(set) var links = LauncherLinks()
     private(set) var hasBackup = false
 

@@ -17,6 +17,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Plays in English, German or French
 - Is itself in English, German or French, depending on your Mac's language. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
+- Shows each new alert that SSG marks as important, once
 - Plays on Bullroarer, SSG's test server, beside your normal game
 - Works with VoiceOver, which tells you when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
 
@@ -91,7 +92,7 @@ If you have more than one account, choose **Add Account…** from your account n
 
 Playing has only been tested on macOS 15. If you play on macOS 26 or 27, please open an issue to say whether it works.
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. SSG hasn't sent an important alert since the launcher can show them, so that has only been tested with made-up ones. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 

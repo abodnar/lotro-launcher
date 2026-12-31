@@ -103,7 +103,9 @@ import Testing
             let sizes = [("client_sound.dat", 8_189_378_560), ("client_map_1.dat", 162_529_280), ("client_highres.dat", 13_485_736_960)]
             let choices = sizes.compactMap { name, size in GameFile(data: name, from: #"\"# + name, size: size, md5: String(repeating: "0", count: 32), base: URL(string: "http://installer.lotro.com/")!) }.map { RepairPlan(files: [$0]) }
             let language = languageQuestion(LanguagePlan(from: .english, to: .german, files: [file], missing: [file], leftovers: [], mark: nil))
-            for (name, question) in [("language", language), ("replace", replaceQuestion(choices).question)] { try await draw(question, appearance, to: folder.appending(path: "\(name)-question-\(appearance == .aqua ? "light" : "dark").png")) }
+            let alert = alertWindow(NewsItem(id: "a", title: "Game Worlds Unavailable", link: URL(string: "https://www.lotro.com")!, date: .now,
+                                             summary: "The game worlds are closed for emergency maintenance. We expect them back at 6:00 PM Eastern.", category: "high"))
+            for (name, question) in [("language", language), ("alert", alert), ("replace", replaceQuestion(choices).question)] { try await draw(question, appearance, to: folder.appending(path: "\(name)-question-\(appearance == .aqua ? "light" : "dark").png")) }
         }
     }
 
@@ -142,6 +144,13 @@ import Testing
                 await model.telling?.value
                 return model
             }
+            let alert = tests()
+            alert.outside.available = ["Sting", "Peregrin"]
+            alert.outside.news = [NewsItem(id: "a", title: "Game Worlds Unavailable", link: URL(string: "https://www.lotro.com")!, date: .now, summary: "The game worlds are closed for emergency maintenance.", category: "high"),
+                                  NewsItem(id: "b", title: "LOTRO Sales", link: URL(string: "https://www.lotro.com")!, date: .now, summary: "Here are this week's sales!")]
+            // Its sheet would cover the rest.
+            alert.settings.readAlerts = ["a"]
+            try await draw(await opened(alert), "alert")
             let down = tests()
             try await draw(await opened(down), "down")
             down.outside.saved = nil
