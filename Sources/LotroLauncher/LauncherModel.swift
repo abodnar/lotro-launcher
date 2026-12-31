@@ -116,6 +116,11 @@ struct FileDamage: Equatable {
     private(set) var phase = Phase.checking {
         didSet {
             guard phase != oldValue else { return }
+            switch phase {
+            case .checking, .patchServerSilent: break
+            // The try got somewhere, and what comes next is news.
+            default: isTryingByItself = false
+            }
             isRetryingItself = isTryingByItself
             if phase.logLine != oldValue.logLine { log?.note(phase.logLine) }
             if !phase.isAboutFiles { (beforeFileCheck, broken) = (nil, FileDamage()) }
@@ -130,9 +135,9 @@ struct FileDamage: Equatable {
     private(set) var early = Early.idle
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
     private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
-    private var acceptsEarly: Bool { 
+    private var acceptsEarly: Bool {
         // Sign-in fields that come and go by themselves would take what's typed with them.
-        phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil && (isAccountKnown || !isRetryingItself)
+        phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil && (!isRetryingItself || isAccountKnown && !isAddingAccount)
     }
     private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && account != nil) }
 
@@ -328,7 +333,7 @@ struct FileDamage: Equatable {
     private var signedIn: (session: Session, date: Date)?
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
     @ObservationIgnored private var lastRenewal: Date?
-    @ObservationIgnored private var renewing: Task<Void, Never>?
+    @ObservationIgnored private var renewing: (date: Date, task: Task<Void, Never>)?
     /// The sign-in that SSG won't renew. It stays until Play asks for another, so whoever signed in stays chosen.
     @ObservationIgnored private var expired: Date?
 
@@ -1192,8 +1197,12 @@ struct FileDamage: Equatable {
 
     /// Without a new ticket, the old one stays. One at a time, because SSG may not accept the same one twice.
     private func renewSignIn(_ services: LauncherServices, _ center: Datacenter) async {
-        if let renewing { return await renewing.value }
         guard let old = signedIn else { return }
+        while let renewing {
+            await renewing.task.value
+            // Otherwise it was for Bullroarer's servers, or the other way around.
+            if renewing.date == old.date { return }
+        }
         lastRenewal = services.now()
         let task = Task {
             do {
@@ -1206,10 +1215,10 @@ struct FileDamage: Equatable {
                 log?.note("The sign-in couldn't be renewed: \(Self.kind(of: error))")
                 if case LoginError.rejected = error { expired = old.date }
             }
+            renewing = nil
         }
-        renewing = task
+        renewing = (old.date, task)
         await task.value
-        renewing = nil
     }
 
     private enum Authentication { case signedIn, cancelled, needsPassword(Message?), failed(Message) }
@@ -1217,10 +1226,10 @@ struct FileDamage: Equatable {
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
         func isOld() -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > Self.ticketLifetime } ?? false }
-        let player = player
+        let name = accountName
         if isOld() { await renewSignIn(services, center) }
         // The check may have ended in the meantime, and another account been chosen.
-        guard player == self.player else { return .cancelled }
+        guard name == accountName else { return .cancelled }
         if isOld() { signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {

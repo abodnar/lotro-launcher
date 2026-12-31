@@ -120,6 +120,20 @@ import Testing
         #expect(outside.events.filter { $0.hasPrefix("renew") } == ["renew T"] && outside.requests.map(\.session.ticket) == ["T+"])
     }
 
+    @Test func turningOffTouchIDDuringARenewalDoesNotStopTheGame() async {
+        outside.available = []
+        let model = await tests.opened()
+        await model.play()
+        outside.available = ["Sting", "Peregrin [RP]"]
+        await model.retry()
+        #expect(model.phase == .ready && logins() == 1)
+        model.selectedWorld = tests.world("Sting")
+        outside.clock += 3601
+        outside.duringRenewal = { model.setUseTouchID(false) }
+        await model.play()
+        #expect(outside.requests.map(\.session.ticket) == ["T+"])
+    }
+
     @Test func aChoiceThatWaitedForHoursGetsANewTicket() async {
         outside.subscriptions = [subscription("A", .active), subscription("B", .active)]
         let model = await signedIn()

@@ -532,6 +532,28 @@ import Testing
         #expect(prompts == [false, true])
     }
 
+    @Test func anAutomaticTryLeavesAddingAnAccountAlone() async {
+        let model = await opened()
+        model.addAccount()
+        outside.results = [.offline]
+        var prompts: [Bool] = []
+        outside.duringCheck = { prompts.append(model.signInPrompt != nil) }
+        await model.checkForUpdates()
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(prompts == [true, false] && model.phase == .patchServerSilent)
+    }
+
+    /// The person was asked for something in between, or saw something else happen.
+    @Test func aSilentServerIsNewsAgainAfterAnythingElse() async {
+        outside.results = [.offline, .blocked(.officialLauncher), .offline]
+        let model = await opened()
+        outside.processes = [.none, .officialLauncher, .none]
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 3 && !model.status.isRetryingItself)
+    }
+
     @Test func anOpenQuestionIsNotDisturbed() async {
         outside.results = [.offline, .upToDate]
         let model = await opened()
