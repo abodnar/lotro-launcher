@@ -18,8 +18,8 @@ struct Announcement: Equatable {
         switch (old.phase, new.phase) {
         case (.queued(let before), .queued(let now)): said = [now <= before / 2 ? words.detail : nil]
         case (.updating(let before), .updating(let now)) where before.isStuck == now.isStuck: return nil
-        // It has been said already, and nobody asked.
-        case (.patchServerSilent, .checking) where new.isRetryingItself, (.checking, .patchServerSilent) where new.isRetryingItself: return nil
+        // It has been said already, and nobody asked or is waiting to play.
+        case (.patchServerSilent, .checking) where new.isRetryingItself, (.checking, .patchServerSilent) where new.isRetryingItself && old.early == .idle: return nil
         // The game's own window comes to the front.
         case (.downloadingLanguage, .downloadingLanguage), (.downloadingFiles, .downloadingFiles), (.downloadingBullroarer, .downloadingBullroarer), (.checkingFiles, .checkingFiles), (.starting, .playing): return nil
         case (let before, let now) where before == now:

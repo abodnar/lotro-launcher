@@ -507,6 +507,43 @@ import Testing
         #expect(await wait(9999) == 4)
     }
 
+    /// Only what it did by itself is quiet.
+    @Test func whatThePersonAsksForIsNotTakenForAnAutomaticTry() async {
+        outside.results = [.offline]
+        let model = await opened()
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(model.phase == .patchServerSilent && model.status.isRetryingItself)
+        outside.duringCheck = { #expect(!model.status.isRetryingItself) }
+        await model.checkForUpdates()
+        #expect(model.phase == .patchServerSilent && !model.status.isRetryingItself)
+    }
+
+    /// They would disappear again with what's typed in them.
+    @Test func anAutomaticTryShowsNoSignInFields() async {
+        outside.results = [.offline]
+        outside.saved = nil
+        let model = await opened()
+        var prompts: [Bool] = []
+        outside.duringCheck = { prompts.append(model.signInPrompt != nil || model.offersPlay) }
+        outside.clock += 60
+        await model.retryPatchServer()
+        await model.retry()
+        #expect(prompts == [false, true])
+    }
+
+    @Test func anOpenQuestionIsNotDisturbed() async {
+        outside.results = [.offline, .upToDate]
+        let model = await opened()
+        model.isAsking = { true }
+        outside.clock += 9999
+        await model.retryPatchServer()
+        #expect(outside.count("update p:1") == 1)
+        model.isAsking = { false }
+        await model.retryPatchServer()
+        #expect(model.phase == .ready)
+    }
+
     /// While the world is down, its return is what's waited for.
     @Test func aSilentPatchServerIsNotTriedWhileTheWorldIsDownOrTheAppQuits() async {
         outside.results = [.offline, .upToDate]

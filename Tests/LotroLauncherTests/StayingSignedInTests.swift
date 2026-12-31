@@ -76,6 +76,60 @@ import Testing
         #expect(outside.requests.map(\.session.ticket) == ["T+"])
     }
 
+    /// An error page during maintenance says nothing about the ticket.
+    @Test func anUnreadableAnswerDoesNotEndTheSignIn() async {
+        let model = await signedIn()
+        outside.renewError = .badReply
+        outside.clock += 3601
+        await model.keepSignedIn()
+        outside.renewError = nil
+        await model.play()
+        #expect(outside.requests.map(\.session.ticket) == ["T+"] && logins() == 1)
+    }
+
+    /// With another account saved, Play must not go on as that one.
+    @Test func aRefusedRenewalAsksTheSamePersonAgain() async {
+        let model = await tests.opened()
+        model.addAccount()
+        outside.available = []
+        await model.signIn(username: "guest", password: "x", remember: false)
+        outside.available = ["Sting", "Peregrin [RP]"]
+        await model.retry()
+        outside.renewError = .rejected(message: "Expired")
+        for _ in 0..<3 {
+            outside.clock += 24 * 3600
+            await model.keepSignedIn()
+        }
+        #expect(renewals() == 1 && model.phase == .ready && model.accountName == "guest")
+        // Long enough for Play to check for updates first.
+        outside.clock += 7 * 24 * 3600
+        await model.play()
+        #expect(model.phase == .needsSignIn(message: nil) && model.signInName == "guest" && outside.count("unlock") == 0 && outside.requests.isEmpty)
+    }
+
+    @Test func aTicketIsSentOnlyOnceAtATime() async {
+        let model = await signedIn()
+        outside.clock += 3601
+        var playing: Task<Void, Never>?
+        outside.duringRenewal = {
+            if playing == nil { playing = Task { await model.play() } }
+            for _ in 0..<50 { await Task.yield() }
+        }
+        await model.keepSignedIn()
+        await playing?.value
+        #expect(outside.events.filter { $0.hasPrefix("renew") } == ["renew T"] && outside.requests.map(\.session.ticket) == ["T+"])
+    }
+
+    @Test func aChoiceThatWaitedForHoursGetsANewTicket() async {
+        outside.subscriptions = [subscription("A", .active), subscription("B", .active)]
+        let model = await signedIn()
+        await model.play()
+        #expect(model.phase == .chooseSubscription(outside.subscriptions))
+        outside.clock += 3601
+        await model.choose(outside.subscriptions[1])
+        #expect(outside.requests.map(\.session.ticket) == ["T+"] && outside.requests.map(\.subscription.id) == ["B"])
+    }
+
     @Test func nothingIsRenewedWithoutASignInOrWhileQuitting() async {
         let nobody = await tests.opened()
         outside.clock += 9999
@@ -172,5 +226,7 @@ import Testing
         }
         #expect(said(.patchServerSilent, .checking) == nil && said(.checking, .patchServerSilent) == nil)
         #expect(said(.checking, .ready) != nil)
+        // Someone waits to play, so it's news.
+        #expect(Announcement(from: Status(phase: .checking, early: .waiting, isRetryingItself: true), to: Status(phase: .patchServerSilent, isRetryingItself: true)) != nil)
     }
 }

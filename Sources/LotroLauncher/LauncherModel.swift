@@ -116,6 +116,7 @@ struct FileDamage: Equatable {
     private(set) var phase = Phase.checking {
         didSet {
             guard phase != oldValue else { return }
+            isRetryingItself = isTryingByItself
             if phase.logLine != oldValue.logLine { log?.note(phase.logLine) }
             if !phase.isAboutFiles { (beforeFileCheck, broken) = (nil, FileDamage()) }
             switch phase {
@@ -129,7 +130,10 @@ struct FileDamage: Equatable {
     private(set) var early = Early.idle
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
     private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
-    private var acceptsEarly: Bool { phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil }
+    private var acceptsEarly: Bool { 
+        // Sign-in fields that come and go by themselves would take what's typed with them.
+        phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil && (isAccountKnown || !isRetryingItself)
+    }
     private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && account != nil) }
 
     /// Set while the sign-in fields should show, including during a check.
@@ -299,8 +303,11 @@ struct FileDamage: Equatable {
     @ObservationIgnored private var lastCheck: Date?
     /// When the patch server last didn't answer, and how often in a row.
     @ObservationIgnored private var patchSilence: (date: Date, count: Int)?
-    /// Whether nobody asked for the current or last try to reach the patch server.
+    /// Whether nobody asked for what the window says now, because it came from another try to reach the patch server.
     private var isRetryingItself = false
+    @ObservationIgnored private var isTryingByItself = false
+    /// Whether a dialog waits for an answer. What it asks about would be refused in the middle of a try.
+    @ObservationIgnored var isAsking: () -> Bool = { false }
     /// Worlds that were down during the last check or later. They may have an update by the time they're back.
     @ObservationIgnored private var downSinceCheck: Set<String> = []
     /// The reading of the worlds' status that's going on, if any.
@@ -321,6 +328,9 @@ struct FileDamage: Equatable {
     private var signedIn: (session: Session, date: Date)?
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
     @ObservationIgnored private var lastRenewal: Date?
+    @ObservationIgnored private var renewing: Task<Void, Never>?
+    /// The sign-in that SSG won't renew. It stays until Play asks for another, so whoever signed in stays chosen.
+    @ObservationIgnored private var expired: Date?
 
     private static let ticketLifetime: TimeInterval = 3600
     /// SSG's test server has no set hours for its updates.
@@ -406,20 +416,15 @@ struct FileDamage: Equatable {
         await playIfWaiting()
     }
 
-    func retry() async {
-        isRetryingItself = false
-        await tryAgain()
-    }
-
     /// Without this, a short problem would last until someone looks. Each try starts the patcher in CrossOver, so after the first it's less often.
     func retryPatchServer() async {
-        guard phase == .patchServerSilent, !isQuitting, let services, let patchSilence,
+        guard phase == .patchServerSilent, !isQuitting, !isAsking(), let services, let patchSilence,
               services.now().timeIntervalSince(patchSilence.date) >= (patchSilence.count == 1 ? 60 : 300),
               // Its return is noticed anyway, and brings another try.
               selectedWorld.map({ availability[$0.id] != false }) ?? true else { return }
-        isRetryingItself = true
-        await tryAgain()
-        if phase != .patchServerSilent { isRetryingItself = false }
+        isTryingByItself = true
+        defer { isTryingByItself = false }
+        await retry()
     }
 
     private func patchServerDidNotAnswer(_ services: LauncherServices) {
@@ -427,7 +432,7 @@ struct FileDamage: Equatable {
         phase = .patchServerSilent
     }
 
-    private func tryAgain() async {
+    func retry() async {
         switch phase {
         case .updateFailed: await patchAgain(isRepair: false)
         case .error where center != nil && hasRecovered:
@@ -1179,29 +1184,32 @@ struct FileDamage: Equatable {
 
     /// A ticket lasts only so long, but can be traded for a new one before that. SSG's launcher does this too.
     func keepSignedIn() async {
-        guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn,
+        guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn, signedIn.date != expired,
               services.now().timeIntervalSince(signedIn.date) > Self.ticketLifetime,
               lastRenewal.map({ services.now().timeIntervalSince($0) >= 300 }) ?? true else { return }
         await renewSignIn(services, center)
     }
 
-    /// Without an answer, the old ticket stays, because it may still be good.
+    /// Without a new ticket, the old one stays. One at a time, because SSG may not accept the same one twice.
     private func renewSignIn(_ services: LauncherServices, _ center: Datacenter) async {
+        if let renewing { return await renewing.value }
         guard let old = signedIn else { return }
         lastRenewal = services.now()
-        let new: Session?
-        do {
-            new = try await services.renew(old.session, center.authServer)
-            log?.note("Sign-in renewed")
-        } catch {
-            log?.note("The sign-in couldn't be renewed: \(Self.kind(of: error))")
-            if case LoginError.unreachable = error { return }
-            new = nil
+        let task = Task {
+            do {
+                let new = try await services.renew(old.session, center.authServer)
+                log?.hide(new)
+                log?.note("Sign-in renewed")
+                // Someone may have signed out or started the game in the meantime.
+                if signedIn?.date == old.date { signedIn = (new, services.now()) }
+            } catch {
+                log?.note("The sign-in couldn't be renewed: \(Self.kind(of: error))")
+                if case LoginError.rejected = error { expired = old.date }
+            }
         }
-        if let new { log?.hide(new) }
-        // Someone may have signed out or started the game in the meantime.
-        guard signedIn?.date == old.date else { return }
-        signedIn = new.map { ($0, services.now()) }
+        renewing = task
+        await task.value
+        renewing = nil
     }
 
     private enum Authentication { case signedIn, cancelled, needsPassword(Message?), failed(Message) }
@@ -1209,7 +1217,10 @@ struct FileDamage: Equatable {
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
         func isOld() -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > Self.ticketLifetime } ?? false }
+        let player = player
         if isOld() { await renewSignIn(services, center) }
+        // The check may have ended in the meantime, and another account been chosen.
+        guard player == self.player else { return .cancelled }
         if isOld() { signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {
@@ -1373,6 +1384,10 @@ struct FileDamage: Equatable {
             early = .idle
             phase = .signingIn
         }
+        await signInAndLaunch(services, center)
+    }
+
+    private func signInAndLaunch(_ services: LauncherServices, _ center: Datacenter) async {
         switch await authenticate(services, center) {
         case .signedIn: await launch(services)
         case .cancelled: phase = isAccountKnown ? .ready : .needsSignIn(message: nil)
@@ -1388,9 +1403,11 @@ struct FileDamage: Equatable {
     }
 
     func choose(_ subscription: Subscription) async {
-        guard case .chooseSubscription = phase, let services else { return }
+        guard case .chooseSubscription = phase, let services, let center else { return }
         if isBullroarer { bullroarerSubscription = subscription.id } else { settings[player].subscription = subscription.id }
-        await launch(services)
+        // The choice may have waited for hours.
+        phase = .signingIn
+        await signInAndLaunch(services, center)
     }
 
     func cancelQueue() { cancelQueueing?() }
