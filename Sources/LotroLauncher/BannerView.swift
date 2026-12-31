@@ -54,8 +54,11 @@ struct BannerView: View {
         }
     }
 
+    /// One for every look, because each `URLSession` would stay in memory until the app quits.
+    private nonisolated static let http = URLSessionHTTP()
+
     private nonisolated static func load(_ source: URL) async -> CGImage? {
-        guard let url = try? secured(source), let (data, response) = try? await URLSessionHTTP().send(URLRequest(url: url)), response.statusCode == 200,
+        guard let url = try? secured(source), let (data, response) = try? await http.send(URLRequest(url: url)), response.statusCode == 200,
               let file = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(file, 0, nil)
         else { return nil }
         return trimmed(image)
