@@ -279,6 +279,8 @@ struct FileDamage: Equatable {
     /// Whether an interrupted update or restore has been settled. Until then, only `open()` may go near the game folder.
     @ObservationIgnored private var hasRecovered = false
     @ObservationIgnored private var lastCheck: Date?
+    /// Worlds that were down during the last check or later. They may have an update by the time they're back.
+    @ObservationIgnored private var downSinceCheck: Set<String> = []
     /// The reading of the worlds' status that's going on, if any.
     @ObservationIgnored private var reading: Task<Reading, Never>?
     @ObservationIgnored private var isAskingServers = false
@@ -297,7 +299,9 @@ struct FileDamage: Equatable {
     private var signedIn: (session: Session, date: Date)?
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
 
-    private static let checkLifetime: TimeInterval = 3600
+    private static let ticketLifetime: TimeInterval = 3600
+    /// SSG's test server has no set hours for its updates.
+    private static let bullroarerCheckLifetime: TimeInterval = 3600
     /// macOS puts its own words around this.
     private static var unlockReason: Message { "sign in to LOTRO" }
     private static var patchingIsOff: Message { "LOTRO's updates are turned off right now. Try again later." }
@@ -540,6 +544,7 @@ struct FileDamage: Equatable {
 
     /// Worlds that aren't in `found` couldn't be read, so they keep the status they had.
     private func record(_ found: [String: Bool]) {
+        downSinceCheck.formUnion(found.filter { !$0.value }.keys)
         for world in worlds {
             guard let isAvailable = found[world.id], isAvailable != availability[world.id] else { continue }
             if availability[world.id] != nil { log?.note("\(world.id) is \(isAvailable ? "available" : "unavailable")") }
@@ -712,7 +717,7 @@ struct FileDamage: Equatable {
         guard !isQuitting else { phase = .error(Self.stopped); return }
         stoppedUpdate = false
         dropUnfinishedLanguage()
-        let language = chosenLanguage
+        let language = chosenLanguage, start = services.now()
         do {
             let result = try await follow({ try await services.update(center.patchServer, language, isRepair, $0) }) { (progress: PatchProgress) in
                 if progress.filesTotal > 0 || progress.dataPatches > 0 || progress.isStuck { self.phase = .updating(progress) }
@@ -726,7 +731,9 @@ struct FileDamage: Equatable {
                     return
                 }
                 guard await hasAllFiles(services) else { return }
-                lastCheck = services.now()
+                // It may have missed what came out since.
+                lastCheck = start
+                if !isBullroarer { downSinceCheck = Set(availability.filter { !$0.value }.keys) }
                 finishLanguageChange(services)
                 await finishRepair(services)
             case .offline: phase = .patchServerSilent
@@ -1124,7 +1131,7 @@ struct FileDamage: Equatable {
 
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
-        if let signedIn, services.now().timeIntervalSince(signedIn.date) > Self.checkLifetime { self.signedIn = nil }
+        if let signedIn, services.now().timeIntervalSince(signedIn.date) > Self.ticketLifetime { self.signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {
             // Nobody else is signed in instead without being asked, but can be.
@@ -1280,7 +1287,7 @@ struct FileDamage: Equatable {
             return
         }
         phase = .signingIn
-        if lastCheck.map({ services.now().timeIntervalSince($0) > Self.checkLifetime }) ?? true {
+        if mayNeedUpdate(services) {
             early = .waiting
             await check(services)
             guard early == .waiting, phase == .ready else { early = .idle; return }
@@ -1293,6 +1300,12 @@ struct FileDamage: Equatable {
         case .needsPassword(let message): phase = .needsSignIn(message: message)
         case .failed(let message): phase = .error(message)
         }
+    }
+
+    private func mayNeedUpdate(_ services: LauncherServices) -> Bool {
+        guard let lastCheck else { return true }
+        if isBullroarer { return services.now().timeIntervalSince(lastCheck) > Self.bullroarerCheckLifetime }
+        return selectedWorld.map { downSinceCheck.contains($0.id) } ?? true || UpdateSchedule.mayHaveBroughtAnUpdate(since: lastCheck, by: services.now())
     }
 
     func choose(_ subscription: Subscription) async {

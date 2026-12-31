@@ -715,20 +715,6 @@ struct FakeCredentials: CredentialStore {
         #expect(model.phase == .ready)
     }
 
-    @Test func checksAgainWhenTheLastCheckIsOld() async {
-        let model = await opened()
-        outside.clock += 59 * 60
-        await model.play()
-        #expect(outside.count("update p:1") == 1)
-
-        settings.keepOpen = true
-        let later = await opened()
-        outside.clock += 61 * 60
-        await later.play()
-        #expect(outside.count("update p:1") == 3)
-        #expect(outside.count("start") == 2)
-    }
-
     @Test func signsInAndRemembers() async {
         outside.saved = nil
         let model = await opened()
@@ -1034,7 +1020,7 @@ struct FakeCredentials: CredentialStore {
 
     @Test func playDoesNotFollowSomeoneElsesGame() async {
         let model = await opened()
-        outside.clock += 2 * 3600
+        outside.clock += 7 * 3600
         outside.results = [.blocked(.game), .upToDate]
         outside.processes = [.game, .none]
         await model.play()
