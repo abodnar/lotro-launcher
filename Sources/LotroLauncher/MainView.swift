@@ -45,6 +45,9 @@ struct MainView: View {
             // Not in the middle of drawing the window.
             if model.offersBullroarerDeletion { Task { offerBullroarerDeletion(model) } }
         }
+        .onChange(of: model.alert?.id, initial: true) {
+            if model.alert != nil { Task { showAlert(model) } }
+        }
     }
 }
 
@@ -105,7 +108,7 @@ struct NewsView: View {
                                 .onKeyPress(.space) { openURL(item.link); return .handled }
                                 .onTapGesture { openURL(item.link) }
                                 .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))")
+                                .accessibilityLabel(item.isAlert ? Text("Alert: \(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))") : Text("\(item.title), \(item.date.formatted(.dateTime.month(.wide).day()))"))
                                 .accessibilityHint("Opens in your browser")
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { openURL(item.link) }
@@ -133,7 +136,11 @@ struct NewsView: View {
 
     private func row(_ item: NewsItem) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if item.isAlert { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                Text(item.title)
+            }
+            .font(.headline)
             if !item.summary.isEmpty { Text(item.summary).foregroundStyle(.secondary).lineLimit(2) }
             Text(item.date, format: .dateTime.month().day()).font(.subheadline).foregroundStyle(.secondary)
         }

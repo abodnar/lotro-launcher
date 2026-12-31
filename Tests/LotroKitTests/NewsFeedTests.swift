@@ -39,6 +39,20 @@ import Testing
         #expect(try parseNews(feed("http://forums.lotro.com/a")).isEmpty)
     }
 
+    /// SSG's launcher looks for these words anywhere in the category.
+    @Test(arguments: [("", false), ("high", true), ("Priority: HIGH", true), ("Fatal", true), ("low", false), ("Events", false)])
+    func theCategorySaysWhetherItIsAnAlert(category: String, isAlert: Bool) throws {
+        func feed(link: String) -> Data {
+            Data("<rss><channel><item><title>T</title>\(link)<category>\(category)</category><pubDate>Thu, 24 Dec 2026 08:00:00 -0800</pubDate></item></channel></rss>".utf8)
+        }
+        let item = try #require(try parseNews(feed(link: "<link>https://www.lotro.com/a</link>")).first)
+        #expect(item.category == category && item.isAlert == isAlert && item.link.absoluteString == "https://www.lotro.com/a")
+        // An alert isn't lost if its link can't be used.
+        for link in ["", "<link>http://www.lotro.com/a</link>", "<link>javascript:x</link>"] {
+            #expect(try parseNews(feed(link: link)).map(\.link.absoluteString) == (isAlert ? ["https://www.lotro.com/home/news"] : []))
+        }
+    }
+
     @Test func somethingElseIsNotAFeed() {
         #expect(throws: (any Error).self) { try parseNews(Data("not xml".utf8)) }
     }

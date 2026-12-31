@@ -66,6 +66,9 @@
 "%@, %@ to download" = "%@, %@ zu laden";
 "News" = "Neuigkeiten";
 "No news to show" = "Keine Neuigkeiten";
+"Alert from SSG: %@" = "Hinweis von SSG: %@";
+"Read More" = "Weiterlesen";
+"Alert: %@, %@" = "Hinweis: %@, %@";
 "Account: %@" = "Konto: %@";
 "Add Account…" = "Konto hinzufügen …";
 "Sign Out of “%@”" = "„%@“ abmelden";

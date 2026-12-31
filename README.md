@@ -17,6 +17,7 @@ The news here is made up. The banner is the one Standing Stone Games (SSG) was s
 - Plays in English, German or French
 - Is itself in English, German or French, depending on your Mac's language. If you're fluent and something sounds wrong, corrections are welcome
 - Shows the news, and which worlds are online. If yours is down, it tells you when it's back
+- Shows each important alert from SSG in a window of its own, once
 - Plays on Bullroarer, SSG's test server, beside your normal game
 - Works with VoiceOver, which tells you when an update starts, finishes or runs into trouble, when the game is ready to play, and your place in the queue
 

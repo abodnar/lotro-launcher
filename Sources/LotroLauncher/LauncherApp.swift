@@ -166,6 +166,25 @@ struct LauncherCommands: Commands {
     if isDeleted { delete(model) }
 }
 
+/// Shows what SSG marked as important, until it's been read.
+@MainActor func showAlert(_ model: LauncherModel) {
+    // It may have changed since.
+    guard let item = model.alert else { return }
+    let opensPage = run(alertWindow(item)) == .alertSecondButtonReturn
+    model.finish(item)
+    if opensPage { NSWorkspace.shared.open(item.link) }
+}
+
+@MainActor func alertWindow(_ item: NewsItem) -> NSAlert {
+    let alert = NSAlert()
+    alert.alertStyle = .critical
+    alert.messageText = Message("Alert from SSG: \(item.title)").shown
+    alert.informativeText = item.summary.count > 600 ? item.summary.prefix(600) + "…" : item.summary
+    alert.addButton(withTitle: Message("OK").shown)
+    alert.addButton(withTitle: Message("Read More").shown)
+    return alert
+}
+
 /// It comes by itself, perhaps while someone is typing. So Return and Esc both keep the files.
 @MainActor func closedQuestion(_ size: Int) -> NSAlert {
     let alert = NSAlert()

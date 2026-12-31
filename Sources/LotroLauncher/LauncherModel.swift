@@ -183,7 +183,21 @@ struct FileDamage: Equatable {
         Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: chosenWorld, outage: outage,
                serversAreDown: serversAreDown && !isBullroarer, willTell: willTell, gameLanguage: settings.gameLanguage, isBullroarer: isBullroarer)
     }
-    private(set) var news: [NewsItem] = []
+    private(set) var news: [NewsItem] = [] {
+        didSet {
+            let known = Set(oldValue.map(\.id))
+            for item in news where !item.category.isEmpty && !known.contains(item.id) { log?.note("News marked \"\(item.category)\": \(item.title)") }
+        }
+    }
+    /// The oldest alert from SSG that nobody has read yet. Not in the middle of something else, such as starting the game.
+    var alert: NewsItem? {
+        guard phase.isSettled, early == .idle, !isBullroarer, !isQuitting else { return nil }
+        return news.filter { $0.isAlert && $0.date > settings.lastAlert ?? .distantPast }.min { $0.date < $1.date }
+    }
+    func finish(_ alert: NewsItem) {
+        log?.note("Alert read: \(alert.title)")
+        settings.lastAlert = max(alert.date, settings.lastAlert ?? .distantPast)
+    }
     private(set) var links = LauncherLinks()
     private(set) var hasBackup = false
 
