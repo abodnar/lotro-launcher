@@ -39,8 +39,18 @@ struct BannerView: View {
         }
         .clipped()
         .task(id: source) {
-            guard let source, let loaded = await Self.load(source) else { return }
-            image = loaded
+            guard let source else { return }
+            await Self.keepCurrent(load: { await Self.load(source) }, show: { image = $0 }) { try await Task.sleep(for: $0) }
+        }
+    }
+
+    /// Looks for a new picture until its task is cancelled. SSG puts each one at the same address, and how often is unknown.
+    static func keepCurrent(load: () async -> CGImage?, show: (CGImage) -> Void, pause: (Duration) async throws -> Void) async {
+        while !Task.isCancelled {
+            let loaded = await load()
+            guard !Task.isCancelled else { return }
+            if let loaded { show(loaded) }
+            guard (try? await pause(.seconds(loaded == nil ? 300 : 3600))) != nil else { return }
         }
     }
 

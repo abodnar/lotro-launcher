@@ -33,6 +33,7 @@ What this project learned by watching the official software and testing on copie
 - The news notice isn't a sign that the worlds are back: it said "The game worlds have reopened" the evening before.
 - **Updates** come with maintenance. The [news archive](https://www.lotro.com/archive) listed 31 from February to December 2026: 28 on a Wednesday and 3 on a Thursday, with the release notes a day or two earlier. Maintenance is nearly always from 9:00 to 13:00 Eastern. So Play checks for updates again only if 9:00 or 13:00 Eastern has passed since the last check, or if the chosen world was down. `UpdateSchedule.swift` has the hours. An update at another time that comes out while the Mac sleeps is missed until the next of those hours.
 - The app takes any answer that can't be used, such as an error, to mean that they're down. If there's no answer twice in a row, it takes them to be down only if `www.lotro.com` answers, so that a Mac without a connection isn't mistaken for an outage.
+- SSG's launcher reads the news again every 300 seconds, unless the configuration has `Launcher.NewsFeedRefreshInSec`, which it doesn't. It loads the banner only once, and again if the language changes. Each new banner replaces the old one at the same address. This app also reads the news every 5 minutes, and looks for a new banner every hour.
 - The configuration XML gives the game's argument template, the news and banner links, the queue settings, and switches such as `DisablePatch`.
 
 ## Patching
