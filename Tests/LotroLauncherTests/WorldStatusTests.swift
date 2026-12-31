@@ -489,11 +489,98 @@ import Testing
         #expect(told == ["notify Sting is back"] && model.phase == .ready)
     }
 
-    @Test func aSilentPatchServerAloneIsLeftToThePerson() async {
+    /// SSG's launcher does it every minute. Here each try starts the patcher in CrossOver, so it's less often after the first.
+    @Test func aSilentPatchServerIsTriedAgainByItself() async {
+        outside.results = [.offline, .offline, .offline, .upToDate]
+        let model = await opened()
+        func wait(_ seconds: TimeInterval) async -> Int {
+            outside.clock += seconds
+            await model.retryPatchServer()
+            return outside.count("update p:1")
+        }
+        #expect(await wait(59) == 1)
+        #expect(await wait(1) == 2 && model.phase == .patchServerSilent && model.status.isRetryingItself)
+        #expect(await wait(299) == 2)
+        #expect(await wait(1) == 3 && model.phase == .patchServerSilent)
+        await model.retry()
+        #expect(model.phase == .ready && !model.status.isRetryingItself && told.isEmpty)
+        #expect(await wait(9999) == 4)
+    }
+
+    /// Only what it did by itself is quiet.
+    @Test func whatThePersonAsksForIsNotTakenForAnAutomaticTry() async {
+        outside.results = [.offline]
+        let model = await opened()
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(model.phase == .patchServerSilent && model.status.isRetryingItself)
+        outside.duringCheck = { #expect(!model.status.isRetryingItself) }
+        await model.checkForUpdates()
+        #expect(model.phase == .patchServerSilent && !model.status.isRetryingItself)
+    }
+
+    /// They would disappear again with what's typed in them.
+    @Test func anAutomaticTryShowsNoSignInFields() async {
+        outside.results = [.offline]
+        outside.saved = nil
+        let model = await opened()
+        var prompts: [Bool] = []
+        outside.duringCheck = { prompts.append(model.signInPrompt != nil || model.offersPlay) }
+        outside.clock += 60
+        await model.retryPatchServer()
+        await model.retry()
+        #expect(prompts == [false, true])
+    }
+
+    @Test func anAutomaticTryLeavesAddingAnAccountAlone() async {
+        let model = await opened()
+        model.addAccount()
+        outside.results = [.offline]
+        var prompts: [Bool] = []
+        outside.duringCheck = { prompts.append(model.signInPrompt != nil) }
+        await model.checkForUpdates()
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(prompts == [true, false] && model.phase == .patchServerSilent)
+    }
+
+    /// The person was asked for something in between, or saw something else happen.
+    @Test func aSilentServerIsNewsAgainAfterAnythingElse() async {
+        outside.results = [.offline, .blocked(.officialLauncher), .offline]
+        let model = await opened()
+        outside.processes = [.none, .officialLauncher, .none]
+        outside.clock += 60
+        await model.retryPatchServer()
+        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 3 && !model.status.isRetryingItself)
+    }
+
+    @Test func anOpenQuestionIsNotDisturbed() async {
         outside.results = [.offline, .upToDate]
         let model = await opened()
-        await refreshed(model)
-        #expect(model.phase == .patchServerSilent && outside.count("update p:1") == 1 && told.isEmpty)
+        model.isAsking = { true }
+        outside.clock += 9999
+        await model.retryPatchServer()
+        #expect(outside.count("update p:1") == 1)
+        model.isAsking = { false }
+        await model.retryPatchServer()
+        #expect(model.phase == .ready)
+    }
+
+    /// While the world is down, its return is what's waited for.
+    @Test func aSilentPatchServerIsNotTriedWhileTheWorldIsDownOrTheAppQuits() async {
+        outside.results = [.offline, .upToDate]
+        let down = await openedWhileDown()
+        outside.clock += 9999
+        await down.retryPatchServer()
+        #expect(outside.count("update p:1") == 1)
+        outside.results = [.offline, .upToDate]
+        outside.available = ["Sting"]
+        let model = await opened()
+        let before = outside.count("update p:1")
+        model.isQuitting = true
+        outside.clock += 9999
+        await model.retryPatchServer()
+        #expect(outside.count("update p:1") == before)
     }
 
     @Test func theServersAreNotAskedWhileQuittingOrTwiceAtOnce() async {

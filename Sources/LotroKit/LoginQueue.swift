@@ -19,7 +19,8 @@ public struct LoginQueue: Sendable {
     }
 
     public func wait(status: WorldStatus, session: Session, subscription: Subscription, onPosition: @Sendable (Int) -> Void) async throws {
-        guard let queue = status.queueURLs.first else { return }
+        // A busy world has several, and the official launcher picks one at random too. The number is only good for that one.
+        guard let queue = status.queueURLs.randomElement() else { return }
         // The official launcher asks every 20 seconds unless told otherwise. Asking too often gets refused.
         let interval = min(max(config["WorldQueue.LoginQueue.RefreshSeconds"].flatMap(Int.init) ?? 20, 5), 120)
         var place = try await takeNumber(queue, session, subscription), faults = 0

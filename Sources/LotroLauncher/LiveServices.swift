@@ -101,6 +101,7 @@ extension LauncherServices {
             news: { try await readNews($0, $1, http) },
             lastPlayedWorld: { (try? String(contentsOf: preferences, encoding: .utf8)).flatMap(LotroKit.lastPlayedWorld(preferencesINI:)) },
             login: { try await LoginClient(http: http).login(server: $0, username: $1, password: $2) },
+            renew: { try await LoginClient(http: http).renew($0, server: $1) },
             queue: { try await wait(for: $0, http: http, pause: pause, onPosition: $1) },
             preview: { try await updater($0, $1).preview() },
             update: {
@@ -170,6 +171,7 @@ extension LauncherServices {
         services.checkServers = { _ = try await polling.config(at: try await polling.datacenter().configURL) }
         services.news = { try await readNews($0, $1, http) }
         services.login = { try await LoginClient(http: http).login(server: $0, username: $1, password: $2) }
+        services.renew = { try await LoginClient(http: http).renew($0, server: $1) }
         services.queue = { try await wait(for: $0, http: http, pause: pause, onPosition: $1) }
         services.preview = { server, _ in try await files.preview(server) }
         services.update = { server, _, _, onProgress in try await files.update(server, onProgress: onProgress) }

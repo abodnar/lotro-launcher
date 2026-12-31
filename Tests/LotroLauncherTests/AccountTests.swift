@@ -302,6 +302,7 @@ import Testing
         let model = await tests.opened()
         model.addAccount()
         await model.signIn(username: "guest", password: "typed", remember: false)
+        outside.renewError = .rejected(message: "Expired")
         outside.clock += 7200
         await model.play()
         #expect(outside.count("unlock") == 0 && outside.count("start") == 0)
@@ -315,6 +316,7 @@ import Testing
         let model = await tests.opened()
         model.addAccount()
         await model.signIn(username: "guest", password: "typed", remember: false)
+        outside.renewError = .rejected(message: "Expired")
         outside.clock += 7200
         outside.duringCheck = {
             await model.play()

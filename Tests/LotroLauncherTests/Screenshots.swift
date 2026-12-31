@@ -23,7 +23,7 @@ import Testing
             ("ready", .ready), ("signin", .needsSignIn(message: nil)), ("rejected", .needsSignIn(message: "The username or password is incorrect.")),
             ("checking", .checking), ("available", .updateAvailable), ("updating", .updating(progress)), ("updating-data", .updating(data)), ("downloading-data", .updating(downloading)), ("installing-data", .updating(installing)), ("stuck", .updating(stuck)),
             ("failed", .updateFailed("The last update didn't finish, so the game may be damaged.")), ("restoring", .restoring), ("signing-in", .signingIn),
-            ("subscriptions", .chooseSubscription([.init(id: "1", title: "First"), .init(id: "2", title: "Second")])), ("queued", .queued(position: 1204)),
+            ("subscriptions", .chooseSubscription([.init(id: "1", title: "First"), .init(id: "2", title: "Second", standing: .suspended)])), ("queued", .queued(position: 1204)),
             ("starting", .starting), ("playing", .playing), ("busy", .busy(.officialLauncher)), ("offline", .offline), ("silent", .patchServerSilent),
             ("error", .error("\("Peregrin [RP]") isn't available right now.")), ("missing", .missing(.crossOverMissing)), ("missing-game", .missing(.gameMissing)),
             // The longest ones.

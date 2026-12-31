@@ -30,7 +30,7 @@
 "LOTRO's servers can't be reached" = "Les serveurs de LOTRO sont injoignables";
 "Check your internet connection. They may also be down for maintenance." = "Vérifiez votre connexion Internet. Les serveurs sont peut-être aussi en maintenance.";
 "LOTRO's patch server isn't answering" = "Le serveur de mise à jour de LOTRO ne répond pas";
-"The game wasn't changed. Try again in a few minutes." = "Le jeu n’a pas été modifié. Réessayez dans quelques minutes.";
+"The game wasn't changed. The launcher keeps trying." = "Le jeu n’a pas été modifié. Le lanceur continue d’essayer.";
 "Something went wrong" = "Une erreur s’est produite";
 "CrossOver wasn't found" = "CrossOver est introuvable";
 "LOTRO is a Windows game and needs CrossOver to run." = "LOTRO est un jeu Windows et a besoin de CrossOver pour fonctionner.";
@@ -56,6 +56,10 @@
 "Sign In and Play" = "Se connecter et jouer";
 "Sign in to play." = "Connectez-vous pour jouer.";
 "Play with" = "Jouer avec";
+"%@ (suspended)" = "%@ (suspendu)";
+"%@ (expired)" = "%@ (expiré)";
+"%@ (trial expired)" = "%@ (essai expiré)";
+"%@ (blocked by SSG)" = "%@ (bloqué par SSG)";
 "Continue" = "Continuer";
 "Updating LOTRO" = "Mise à jour de LOTRO";
 "File %@ of %@" = "Fichier %@ sur %@";
@@ -225,6 +229,10 @@
 "The saved password couldn't be read. Enter it again." = "Le mot de passe enregistré n’a pas pu être lu. Saisissez-le à nouveau.";
 "LOTRO didn't accept that username and password." = "LOTRO n’a pas accepté ce nom d’utilisateur et ce mot de passe.";
 "This account has no LOTRO subscription." = "Ce compte n’a pas d’abonnement LOTRO.";
+"SSG has blocked this account from playing LOTRO. Only SSG's support can help with that." = "SSG a bloqué l’accès de ce compte à LOTRO. Seule l’assistance de SSG peut vous aider.";
+"SSG says that this subscription is suspended." = "Selon SSG, cet abonnement est suspendu.";
+"SSG says that this subscription has expired." = "Selon SSG, cet abonnement a expiré.";
+"SSG says that this trial has expired." = "Selon SSG, cette période d’essai a expiré.";
 "The sign-in server couldn't be reached." = "Le serveur de connexion est injoignable.";
 "The sign-in server gave an answer that couldn't be read. It may be down for maintenance." = "La réponse du serveur de connexion n’a pas pu être lue. Il est peut-être en maintenance.";
 "LOTRO's login queue turned the request away. The world may be closed, or there were too many sign-ins in a short time. Try again in a few minutes." = "La file d’attente de LOTRO a refusé la demande. Le monde est peut-être fermé, ou il y a eu trop de connexions en peu de temps. Réessayez dans quelques minutes.";

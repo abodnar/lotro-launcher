@@ -30,7 +30,7 @@
 "LOTRO's servers can't be reached" = "Die Server von LOTRO sind nicht erreichbar";
 "Check your internet connection. They may also be down for maintenance." = "Überprüfe deine Internetverbindung. Vielleicht werden die Server auch gerade gewartet.";
 "LOTRO's patch server isn't answering" = "Der Patch-Server von LOTRO antwortet nicht";
-"The game wasn't changed. Try again in a few minutes." = "Das Spiel wurde nicht verändert. Versuche es in ein paar Minuten erneut.";
+"The game wasn't changed. The launcher keeps trying." = "Das Spiel wurde nicht verändert. Der Launcher versucht es weiter.";
 "Something went wrong" = "Ein Fehler ist aufgetreten";
 "CrossOver wasn't found" = "CrossOver wurde nicht gefunden";
 "LOTRO is a Windows game and needs CrossOver to run." = "LOTRO ist ein Windows-Spiel und braucht CrossOver, um zu laufen.";
@@ -56,6 +56,10 @@
 "Sign In and Play" = "Anmelden und spielen";
 "Sign in to play." = "Melde dich an, um zu spielen.";
 "Play with" = "Spielen mit";
+"%@ (suspended)" = "%@ (ausgesetzt)";
+"%@ (expired)" = "%@ (abgelaufen)";
+"%@ (trial expired)" = "%@ (Testphase abgelaufen)";
+"%@ (blocked by SSG)" = "%@ (von SSG gesperrt)";
 "Continue" = "Fortfahren";
 "Updating LOTRO" = "LOTRO wird aktualisiert";
 "File %@ of %@" = "Datei %@ von %@";
@@ -225,6 +229,10 @@
 "The saved password couldn't be read. Enter it again." = "Das gesicherte Passwort konnte nicht gelesen werden. Gib es erneut ein.";
 "LOTRO didn't accept that username and password." = "LOTRO hat diesen Benutzernamen mit diesem Passwort nicht akzeptiert.";
 "This account has no LOTRO subscription." = "Dieses Konto hat kein LOTRO-Abonnement.";
+"SSG has blocked this account from playing LOTRO. Only SSG's support can help with that." = "SSG hat dieses Konto für LOTRO gesperrt. Nur der Support von SSG kann dabei helfen.";
+"SSG says that this subscription is suspended." = "Laut SSG ist dieses Abonnement ausgesetzt.";
+"SSG says that this subscription has expired." = "Laut SSG ist dieses Abonnement abgelaufen.";
+"SSG says that this trial has expired." = "Laut SSG ist diese Testphase abgelaufen.";
 "The sign-in server couldn't be reached." = "Der Anmeldeserver konnte nicht erreicht werden.";
 "The sign-in server gave an answer that couldn't be read. It may be down for maintenance." = "Die Antwort des Anmeldeservers konnte nicht gelesen werden. Vielleicht wird er gerade gewartet.";
 "LOTRO's login queue turned the request away. The world may be closed, or there were too many sign-ins in a short time. Try again in a few minutes." = "Die Warteschlange von LOTRO hat die Anfrage abgelehnt. Vielleicht ist die Welt geschlossen oder es gab zu viele Anmeldungen in kurzer Zeit. Versuche es in ein paar Minuten erneut.";

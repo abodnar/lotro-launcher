@@ -31,7 +31,37 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
         let answer = reply([("DDO", "SUBD"), ("LOTRO", "SUB1")])
         let session = try await LoginClient(http: FakeHTTP { _ in (200, answer) }).login(server: server, username: "a", password: "b")
         #expect(session.ticket == "TICKET+/=")
-        #expect(session.subscriptions == [Subscription(id: "SUB1", title: "Account of SUB1")])
+        #expect(session.subscriptions == [Subscription(id: "SUB1", title: "Account of SUB1", standing: .unknown)])
+    }
+
+    /// The words are the ones in SSG's own launcher.
+    @Test(arguments: [("Active", Subscription.Standing.active), ("VIP", .active), ("notVIP", .active), ("Suspended", .suspended), ("Expired", .expired),
+                      ("ExpiredTrial", .expiredTrial), ("Banned", .banned), (" Banned ", .banned), ("Something new", .unknown), ("", .unknown)])
+    func theStateOfASubscriptionIsRead(word: String, standing: Subscription.Standing) async throws {
+        let answer = Data("<r><GameSubscription><Game>LOTRO</Game><Name>S</Name><Status>\(word)</Status></GameSubscription><Ticket>T</Ticket></r>".utf8)
+        let session = try await LoginClient(http: FakeHTTP { _ in (200, answer) }).login(server: server, username: "a", password: "b")
+        #expect(session.subscriptions.map(\.standing) == [standing] && session.subscriptions[0].canPlay == (standing != .banned))
+    }
+
+    @Test func aTicketIsRenewedWithoutThePassword() async throws {
+        let answer = Data("<e><RefreshTicketResponse><RefreshTicketResult>NEW+/=</RefreshTicketResult></RefreshTicketResponse></e>".utf8)
+        let http = FakeHTTP { _ in (200, answer) }, old = Session(ticket: "OLD&1", subscriptions: [Subscription(id: "S", title: "")])
+        let new = try await LoginClient(http: http).renew(old, server: server)
+        #expect(new.ticket == "NEW+/=" && new.subscriptions == old.subscriptions)
+        let request = try #require(http.requests.first)
+        #expect(request.value(forHTTPHeaderField: "SOAPAction") == "\"http://www.turbine.com/SE/GLS/RefreshTicket\"")
+        #expect(try XML.parse(request.httpBody!).text("ticket") == "OLD&1")
+        await #expect(throws: ServerError.self) { try await LoginClient(http: http).renew(old, server: URL(string: "https://forums.lotro.com/a")!) }
+        #expect(http.requests.count == 1)
+    }
+
+    @Test func aTicketThatCannotBeRenewedIsToldFromAConnectionProblem() async throws {
+        let old = Session(ticket: "OLD", subscriptions: []), fault = Data("<e><Fault><faultstring>Expired</faultstring></Fault></e>".utf8)
+        await #expect(throws: LoginError.rejected(message: "Expired")) { try await LoginClient(http: FakeHTTP { _ in (500, fault) }).renew(old, server: server) }
+        await #expect(throws: LoginError.unreachable) { try await LoginClient(http: FakeHTTP { _ in throw URLError(.timedOut) }).renew(old, server: server) }
+        for reply in ["Down", "<e/>", "<e><RefreshTicketResult></RefreshTicketResult></e>"] {
+            await #expect(throws: LoginError.badReply) { try await LoginClient(http: FakeHTTP { _ in (200, Data(reply.utf8)) }).renew(old, server: server) }
+        }
     }
 
     @Test func anAccountWithoutLOTROIsReported() async throws {
@@ -112,7 +142,7 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
     let subscription = Subscription(id: "SUB1", title: "")
 
     func status(nowServing: Int) -> WorldStatus {
-        WorldStatus(loginServers: ["l"], queueURLs: ["http://10.0.0.1:1/LoginQueue", "http://10.0.0.1:2/LoginQueue"], nowServing: nowServing)
+        WorldStatus(loginServers: ["l"], queueURLs: ["http://10.0.0.1:1/LoginQueue"], nowServing: nowServing)
     }
 
     func config() async throws -> LauncherConfig {
@@ -131,6 +161,20 @@ private func body(_ request: URLRequest) -> String { String(decoding: request.ht
         let request = try #require(http.requests.first)
         #expect(request.url?.absoluteString == "https://gls.lotro.com/GLS.AuthServer/LoginQueue.aspx")
         #expect(body(request) == "command=TakeANumber&subscription=SUB1&ticket=T%2B1&ticket_type=GLS&queue_url=http%3A%2F%2F10.0.0.1%3A1%2FLoginQueue")
+    }
+
+    /// SSG's launcher picks one at random too. A busy world has several.
+    @Test func theWaitIsSpreadOverTheWorldsQueuesButStaysInOne() async throws {
+        let queues = (1...4).map { "Q\($0)" }, status = WorldStatus(loginServers: ["l"], queueURLs: queues, nowServing: 0)
+        var chosen: Set<String> = []
+        for _ in 0..<60 {
+            let (queue, http) = try await queue([Self.number("0x3", serving: "0x1"), Self.number("0x3", serving: "0x2"), Self.number("0x3", serving: "0x3")])
+            try await queue.wait(status: status, session: session, subscription: subscription) { _ in }
+            let used = Set(http.requests.map { String(body($0).suffix(2)) })
+            #expect(http.requests.count == 3 && used.count == 1)
+            chosen.formUnion(used)
+        }
+        #expect(chosen == Set(queues))
     }
 
     /// Replies in order; the last one repeats.

@@ -244,6 +244,19 @@ private struct SignInView: View {
     }
 }
 
+extension Subscription {
+    /// Its name, and what's wrong with it.
+    var label: Message {
+        switch standing {
+        case .active, .unknown: Message(verbatim: title)
+        case .suspended: "\(title) (suspended)"
+        case .expired: "\(title) (expired)"
+        case .expiredTrial: "\(title) (trial expired)"
+        case .banned: "\(title) (blocked by SSG)"
+        }
+    }
+}
+
 private struct SubscriptionView: View {
     let model: LauncherModel
     let subscriptions: [Subscription]
@@ -252,7 +265,7 @@ private struct SubscriptionView: View {
     var body: some View {
         HStack {
             Picker("Play with", selection: $chosen) {
-                ForEach(subscriptions) { Text($0.title).tag($0.id) }
+                ForEach(subscriptions) { Text($0.label.shown).tag($0.id).selectionDisabled(!$0.canPlay) }
             }
             .frame(maxWidth: 320)
             Spacer()
@@ -262,7 +275,7 @@ private struct SubscriptionView: View {
             }
             .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
         }
-        .onAppear { chosen = subscriptions.first?.id ?? "" }
+        .onAppear { chosen = subscriptions.first(where: \.canPlay)?.id ?? "" }
     }
 }
 

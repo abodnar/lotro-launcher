@@ -27,6 +27,7 @@ import SwiftUI
     private static let longestQuietWait = Duration.seconds(20)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        model.isAsking = { NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil } }
         speaker = StatusSpeaker(model: model) { [weak self] announcement in
             self?.saying?.cancel()
             self?.saying = Task { await announcement.post() }

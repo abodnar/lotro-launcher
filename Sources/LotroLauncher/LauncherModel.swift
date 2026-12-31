@@ -116,6 +116,12 @@ struct FileDamage: Equatable {
     private(set) var phase = Phase.checking {
         didSet {
             guard phase != oldValue else { return }
+            switch phase {
+            case .checking, .patchServerSilent: break
+            // The try got somewhere, and what comes next is news.
+            default: isTryingByItself = false
+            }
+            isRetryingItself = isTryingByItself
             if phase.logLine != oldValue.logLine { log?.note(phase.logLine) }
             if !phase.isAboutFiles { (beforeFileCheck, broken) = (nil, FileDamage()) }
             switch phase {
@@ -129,7 +135,10 @@ struct FileDamage: Equatable {
     private(set) var early = Early.idle
     /// Why signing in early didn't work. Shown now, and still there when the check is done.
     private(set) var earlyProblem: (message: Message, needsPassword: Bool)?
-    private var acceptsEarly: Bool { phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil }
+    private var acceptsEarly: Bool {
+        // Sign-in fields that come and go by themselves would take what's typed with them.
+        phase == .checking && !isBullroarer && early == .idle && selectedWorld != nil && (!isRetryingItself || isAccountKnown && !isAddingAccount)
+    }
     private var isAccountKnown: Bool { signedIn != nil || (settings.useTouchID && account != nil) }
 
     /// Set while the sign-in fields should show, including during a check.
@@ -181,7 +190,7 @@ struct FileDamage: Equatable {
     var status: Status {
         // Only a check leaves room for a problem from signing in early.
         Status(phase: phase, early: early, problem: phase == .checking ? earlyProblem?.message : nil, world: chosenWorld, outage: outage,
-               serversAreDown: serversAreDown && !isBullroarer, willTell: willTell, gameLanguage: settings.gameLanguage, isBullroarer: isBullroarer)
+               serversAreDown: serversAreDown && !isBullroarer, willTell: willTell, gameLanguage: settings.gameLanguage, isBullroarer: isBullroarer, isRetryingItself: isRetryingItself)
     }
     private(set) var news: [NewsItem] = [] {
         didSet {
@@ -297,6 +306,13 @@ struct FileDamage: Equatable {
     /// Whether an interrupted update or restore has been settled. Until then, only `open()` may go near the game folder.
     @ObservationIgnored private var hasRecovered = false
     @ObservationIgnored private var lastCheck: Date?
+    /// When the patch server last didn't answer, and how often in a row.
+    @ObservationIgnored private var patchSilence: (date: Date, count: Int)?
+    /// Whether nobody asked for what the window says now, because it came from another try to reach the patch server.
+    private var isRetryingItself = false
+    @ObservationIgnored private var isTryingByItself = false
+    /// Whether a dialog waits for an answer. What it asks about would be refused in the middle of a try.
+    @ObservationIgnored var isAsking: () -> Bool = { false }
     /// Worlds that were down during the last check or later. They may have an update by the time they're back.
     @ObservationIgnored private var downSinceCheck: Set<String> = []
     /// The reading of the worlds' status that's going on, if any.
@@ -316,6 +332,10 @@ struct FileDamage: Equatable {
     /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
     private var signedIn: (session: Session, date: Date)?
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
+    @ObservationIgnored private var lastRenewal: Date?
+    @ObservationIgnored private var renewing: (date: Date, task: Task<Void, Never>)?
+    /// The sign-in that SSG won't renew. It stays until Play asks for another, so whoever signed in stays chosen.
+    @ObservationIgnored private var expired: Date?
 
     private static let ticketLifetime: TimeInterval = 3600
     /// SSG's test server has no set hours for its updates.
@@ -401,6 +421,22 @@ struct FileDamage: Equatable {
         await playIfWaiting()
     }
 
+    /// Without this, a short problem would last until someone looks. Each try starts the patcher in CrossOver, so after the first it's less often.
+    func retryPatchServer() async {
+        guard phase == .patchServerSilent, !isQuitting, !isAsking(), let services, let patchSilence,
+              services.now().timeIntervalSince(patchSilence.date) >= (patchSilence.count == 1 ? 60 : 300),
+              // Its return is noticed anyway, and brings another try.
+              selectedWorld.map({ availability[$0.id] != false }) ?? true else { return }
+        isTryingByItself = true
+        defer { isTryingByItself = false }
+        await retry()
+    }
+
+    private func patchServerDidNotAnswer(_ services: LauncherServices) {
+        patchSilence = (services.now(), (patchSilence?.count ?? 0) + 1)
+        phase = .patchServerSilent
+    }
+
     func retry() async {
         switch phase {
         case .updateFailed: await patchAgain(isRepair: false)
@@ -470,6 +506,8 @@ struct FileDamage: Equatable {
         while !Task.isCancelled {
             // A first silence is soon looked at again.
             await refreshWorlds(ifOlderThan: willTell || silences == 1 ? 60 : 300)
+            await retryPatchServer()
+            await keepSignedIn()
             // There are no services until the game is found.
             let pause = services?.pause ?? { try await Task.sleep(for: $0) }
             guard (try? await pause(.seconds(10))) != nil else { return }
@@ -721,7 +759,7 @@ struct FileDamage: Equatable {
             if try await !services.preview(center.patchServer, chosenLanguage) { return true }
             phase = .updateAvailable
         } catch is URLError {
-            phase = .patchServerSilent
+            patchServerDidNotAnswer(services)
         } catch {
             phase = .error(Self.message(for: error))
         }
@@ -751,10 +789,11 @@ struct FileDamage: Equatable {
                 guard await hasAllFiles(services) else { return }
                 // It may have missed what came out since.
                 lastCheck = start
+                patchSilence = nil
                 if !isBullroarer { downSinceCheck = Set(availability.filter { !$0.value }.keys) }
                 finishLanguageChange(services)
                 await finishRepair(services)
-            case .offline: phase = .patchServerSilent
+            case .offline: patchServerDidNotAnswer(services)
             case .failed where stoppedUpdate: await update(services, isRepair: isRepair)
             case .failed(let reason): if await !needsBullroarerAgain() { phase = .updateFailed(reason) }
             case .blocked:
@@ -1133,23 +1172,65 @@ struct FileDamage: Equatable {
             return session
         } catch {
             // The server's own words might name the account.
-            let kind = switch error {
-            case LoginError.rejected: "not accepted"
-            case LoginError.noSubscription: "no subscription"
-            case LoginError.unreachable: "server not reached"
-            case LoginError.badReply: "unreadable answer"
-            default: "\(type(of: error))"
-            }
-            log?.note("Signing in failed: \(kind)")
+            log?.note("Signing in failed: \(Self.kind(of: error))")
             throw error
         }
+    }
+
+    private static func kind(of error: any Error) -> String {
+        switch error {
+        case LoginError.rejected: "not accepted"
+        case LoginError.noSubscription: "no subscription"
+        case LoginError.unreachable: "server not reached"
+        case LoginError.badReply: "unreadable answer"
+        default: "\(type(of: error))"
+        }
+    }
+
+    /// A ticket lasts only so long, but can be traded for a new one before that. SSG's launcher does this too.
+    func keepSignedIn() async {
+        guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn, signedIn.date != expired,
+              services.now().timeIntervalSince(signedIn.date) > Self.ticketLifetime,
+              lastRenewal.map({ services.now().timeIntervalSince($0) >= 300 }) ?? true else { return }
+        await renewSignIn(services, center)
+    }
+
+    /// Without a new ticket, the old one stays. One at a time, because SSG may not accept the same one twice.
+    private func renewSignIn(_ services: LauncherServices, _ center: Datacenter) async {
+        guard let old = signedIn else { return }
+        while let renewing {
+            await renewing.task.value
+            // Otherwise it was for Bullroarer's servers, or the other way around.
+            if renewing.date == old.date { return }
+        }
+        lastRenewal = services.now()
+        let task = Task {
+            do {
+                let new = try await services.renew(old.session, center.authServer)
+                log?.hide(new)
+                log?.note("Sign-in renewed")
+                // Someone may have signed out or started the game in the meantime.
+                if signedIn?.date == old.date { signedIn = (new, services.now()) }
+            } catch {
+                log?.note("The sign-in couldn't be renewed: \(Self.kind(of: error))")
+                if case LoginError.rejected = error { expired = old.date }
+            }
+            renewing = nil
+        }
+        renewing = (old.date, task)
+        await task.value
     }
 
     private enum Authentication { case signedIn, cancelled, needsPassword(Message?), failed(Message) }
 
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
-        if let signedIn, services.now().timeIntervalSince(signedIn.date) > Self.ticketLifetime { self.signedIn = nil }
+        func isOld() -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > Self.ticketLifetime } ?? false }
+        let name = accountName
+        if isOld() { await renewSignIn(services, center) }
+        // The check may have ended in the meantime, and another account been chosen.
+        guard name == accountName else { return .cancelled }
+        if isOld() { signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {
             // Nobody else is signed in instead without being asked, but can be.
@@ -1312,6 +1393,10 @@ struct FileDamage: Equatable {
             early = .idle
             phase = .signingIn
         }
+        await signInAndLaunch(services, center)
+    }
+
+    private func signInAndLaunch(_ services: LauncherServices, _ center: Datacenter) async {
         switch await authenticate(services, center) {
         case .signedIn: await launch(services)
         case .cancelled: phase = isAccountKnown ? .ready : .needsSignIn(message: nil)
@@ -1327,9 +1412,11 @@ struct FileDamage: Equatable {
     }
 
     func choose(_ subscription: Subscription) async {
-        guard case .chooseSubscription = phase, let services else { return }
+        guard case .chooseSubscription = phase, let services, let center else { return }
         if isBullroarer { bullroarerSubscription = subscription.id } else { settings[player].subscription = subscription.id }
-        await launch(services)
+        // The choice may have waited for hours.
+        phase = .signingIn
+        await signInAndLaunch(services, center)
     }
 
     func cancelQueue() { cancelQueueing?() }
@@ -1337,10 +1424,18 @@ struct FileDamage: Equatable {
     private func launch(_ services: LauncherServices) async {
         guard let session = signedIn?.session, let center, let config, let world = selectedWorld else { return becomeReady() }
         let chosen = isBullroarer ? bullroarerSubscription : settings[player].subscription
-        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == chosen }) else {
+        guard session.subscriptions.contains(where: \.canPlay) else {
+            // Another try asks SSG again.
+            signedIn = nil
+            log?.note("Every subscription is banned")
+            phase = .error("SSG has blocked this account from playing LOTRO. Only SSG's support can help with that.")
+            return
+        }
+        guard let subscription = session.subscriptions.count == 1 ? session.subscriptions.first : session.subscriptions.first(where: { $0.id == chosen && $0.canPlay }) else {
             phase = .chooseSubscription(session.subscriptions)
             return
         }
+        if subscription.standing != .active { log?.note("The subscription's state: \(subscription.standing.rawValue)") }
         phase = .starting
         do {
             guard try services.gameProcess() == .none else {
@@ -1407,7 +1502,7 @@ struct FileDamage: Equatable {
             // It may still come, so Bullroarer's settings stay until something else needs the normal ones.
             case .neverAppeared: phase = .error("The game didn't start. CrossOver may need attention."); return
             case .exitedEarly:
-                phase = .error("The game closed right after it started.")
+                phase = .error(Self.closedEarly(subscription.standing))
                 _ = endBullroarerSettings()
                 return
             }
@@ -1663,6 +1758,18 @@ struct FileDamage: Equatable {
     }
 
     static func notPatched(_ language: GameLanguage) -> Message { "LOTRO's patcher didn't change the game to \(language)." }
+
+    /// The state may have nothing to do with it, but it's the first thing to look at.
+    private static func closedEarly(_ standing: Subscription.Standing) -> Message {
+        let closed: Message = "The game closed right after it started."
+        let reason: Message? = switch standing {
+        case .suspended: "SSG says that this subscription is suspended."
+        case .expired: "SSG says that this subscription has expired."
+        case .expiredTrial: "SSG says that this trial has expired."
+        case .active, .banned, .unknown: nil
+        }
+        return reason.map { "\(closed) \($0)" } ?? closed
+    }
 
     private static func unavailable(_ world: World) -> Message { "\(world.id) isn't available right now." }
 

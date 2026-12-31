@@ -191,6 +191,28 @@ final class TestServer: @unchecked Sendable {
         #expect(outside.requests.map(\.session.ticket) == ["T"])
     }
 
+    /// Renewing the ticket for one server says nothing about the other's.
+    @Test func bothTicketsAreRenewedOnTheirOwn() async {
+        outside.saved = nil
+        tests.settings.playsAfterSignIn = false
+        let model = await opened()
+        await model.signIn(username: "guest", password: "x", remember: false)
+        await model.chooseWorld("Bullroarer")
+        outside.clock += 1
+        await model.signIn(username: "guest", password: "x", remember: false)
+        outside.clock += 3601
+        var playing: Task<Void, Never>?
+        outside.duringRenewal = {
+            guard playing == nil else { return }
+            model.leaveBullroarer()
+            playing = Task { await model.play() }
+            for _ in 0..<50 { await Task.yield() }
+        }
+        await model.keepSignedIn()
+        await playing?.value
+        #expect(outside.events.filter { $0.hasPrefix("renew") } == ["renew B", "renew T"] && outside.requests.map(\.session.ticket) == ["T+"])
+    }
+
     @Test func anotherAccountChosenThereBringsItsOwnWorld() async throws {
         outside.logins.append(Credentials(username: "you", password: "pw2"))
         tests.settings.accountID = "id me"
