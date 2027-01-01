@@ -1,6 +1,6 @@
 # Working on the launcher
 
-Read [How LOTRO's launcher and patcher work](how-lotro-works.md) before changing anything about patching or signing in. It covers what isn't obvious from the code, and the rules that keep the game and account safe.
+Before you change anything about patching or signing in, read [How LOTRO's launcher and patcher work](how-lotro-works.md). There's a lot in there that isn't obvious from the code, along with the rules that keep the game and your account safe.
 
 ## Building
 
@@ -9,17 +9,19 @@ swift test
 scripts/build-app.sh --install
 ```
 
-The icon is made from the ring in your installed game, or is a plain one if the game isn't found. If the game is somewhere unusual, set `LOTRO_ICON` to its `icon.ico`.
+The icon is made from the ring in your installed game. If the game isn't found, you get a plain one. So if your game is somewhere unusual, set `LOTRO_ICON` to its `icon.ico`.
 
-macOS asks for access to Documents again after each rebuild, unless the app is signed with a certificate. To make one for this Mac, run `scripts/make-signing-certificate.sh` once. The build script uses it from then on.
+After each rebuild, macOS asks for access to Documents again, which gets old quickly. Signing the app with a certificate stops that. Run `scripts/make-signing-certificate.sh` once to make one for your Mac, and the build script uses it from then on.
 
-There's no ready-made download because macOS blocks apps from the internet that aren't notarized by Apple, and because the icon belongs to the game.
+There are two reasons there's no ready-made download. macOS blocks apps from the internet that Apple hasn't notarized, and the icon belongs to the game.
 
 ## Testing
 
-`swift test` uses no network and no real game. On GitHub, a compiler warning fails the macOS 15 job; `swift test -Xswiftc -warnings-as-errors` does the same on your Mac. `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `ticket`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `bullroarer`, `test-server`, `loading-screens`, `times`, `touchid` and `detect`.
+`swift test` doesn't use the network or a real game, so you can run it whenever you want. Just to note, a compiler warning fails the macOS 15 job on GitHub. To get the same on your Mac, use `swift test -Xswiftc -warnings-as-errors`.
 
-`bullroarer` sets up the test server's game in a folder of its own, updates it twice and deletes it again. It downloads 47 GB. `test-server` shows whether the expired certificate is accepted. macOS is stricter inside an app, so also run it there: put the built `lotro-probe` into a copy of the finished app, in place of the launcher, and sign the copy again.
+For checks against the real thing, `swift run lotro-probe` runs live checks one at a time: `worlds`, `login`, `ticket`, `play <world>`, `patch-clone [server]`, `patch-old <folder>`, `language-clone de|fr <folder>`, `repair-clone <file> [folder]`, `check-files [folder]`, `bullroarer`, `test-server`, `loading-screens`, `times`, `touchid` and `detect`.
+
+`bullroarer` sets up the test server's game in a folder of its own, updates it twice and deletes it again. Just to note, it downloads 47 GB. `test-server` shows whether the expired certificate is accepted. macOS is stricter inside an app, so also run it there: put the built `lotro-probe` into a copy of the finished app, in place of the launcher, and sign the copy again.
 
 To draw every state of the window:
 
@@ -31,6 +33,8 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 
 ## Passwords and login tickets
 
+When you sign in, SSG's server answers with a ticket. It's what the game uses to prove that you've signed in, so it needs to be protected like a password.
+
 - The app can't read a password or a login ticket. `Password`'s text and `Session.ticket` are internal to LotroKit, so the app can only hold them, pass them on, and compare a password with another as a whole: with `==`, or by hiding it in the activity log. Neither gives away any part of it.
 - Inside LotroKit, only `LoginClient.swift` reads a password, and only to send it to `gls.lotro.com` or `gls-bullroarer.lotro.com` over HTTPS. The ticket goes only to those servers and to the game's command line. The game sends it to the same servers, and to the world's login server, an address that SSG's status reply gives over HTTPS.
 - Nothing that holds a password or ticket is `Codable`, because encoding it would give the text to anyone. Saved passwords are sealed through `StoredCredentials`, inside LotroKit.
@@ -38,7 +42,7 @@ SCREENSHOTS=/some/folder BANNER=/some/banner.png swift test --filter Screenshots
 
 ## Translating the launcher
 
-The English text is in the code. The other languages are in `Resources`, with the English as the key, and `build-app.sh` copies them into the app. They're plain `.strings` files because the command line tools can't compile a string catalog.
+The English text is in the code. The other languages are in `Resources`, with the English as the key, and `build-app.sh` copies them into the app. I know string catalogs are the newer way to do this, but the command line tools can't compile them, so these are plain `.strings` files.
 
 - Text that isn't a plain SwiftUI label is a `Message`. It holds the Mac's language to show, and English for the activity log. Write `message.shown` where a person sees it. Anywhere else, a `Message` turns into English.
 - `swift test` compares the code with the tables, so new text needs a line in each. To check that the finished app finds it, run `scripts/build-app.sh`, then `scripts/test-in-app.sh de`.
@@ -73,7 +77,7 @@ SCREENSHOTS=/some/folder scripts/test-in-app.sh de Screenshots
 
 ## How checking and repairing the game's data behaves
 
-`GameData` does the work, `DataFileReader` reads one file, and `BackupStore.replaceGame` swaps the new files in.
+There are three parts to this. `GameData` does the work, `DataFileReader` reads one file, and `BackupStore.replaceGame` swaps the new files in.
 
 - A check holds the same lock as an update, and needs the game, its launcher and the patcher to be closed. It reads with `pread`, because a mapped file that shrinks, or a bad spot on the disk, would crash the app.
 - A check must never call a healthy file damaged. After changing the reader, run `lotro-probe check-files` on an installed game.
@@ -92,7 +96,7 @@ If the app ends at some point, this is what the next launch finds:
 | After the swap, or during the update | SSG's originals, marked as unfinished | Says the same. **Try Again** finishes the repair |
 | After the update, before the check | Up-to-date files, not checked yet | Checks them before it offers Play |
 
-**Missing files.** The patcher reports success without some data files, so the app looks for them after every update and before it offers Play. It gets the names from SSG's list for the language, which it asks for once per game version and keeps in `Game Files.json`. If the list doesn't come within 10 seconds, the files that were there after the last good update have to be there. The high-resolution files are optional only if SSG's settings don't have `GameClient.AlwaysPatchHighRes` turned on and the game never had any of them.
+**Missing files.** The patcher can report success even when some data files aren't there, so the app can't just trust it. It looks for them after every update and before it offers Play. The names come from SSG's list for the language, which it asks for once per game version and keeps in `Game Files.json`. If the list doesn't come within 10 seconds, the files that were there after the last good update have to be there. The high-resolution files are optional only if SSG's settings don't have `GameClient.AlwaysPatchHighRes` turned on and the game never had any of them.
 
 An update of a game that lacks files counts as a repair, so it doesn't replace an older backup.
 
@@ -105,7 +109,7 @@ An update of a game that lacks files counts as a repair, so it doesn't replace a
 
 ## How Bullroarer behaves
 
-`BullroarerFiles` has the test server's game, `SharedSettings` looks after the settings that both games use, and `TestServerCertificate` decides about the expired certificate. In the app, `BullroarerWatch` knows whether the server is up. While Bullroarer is chosen, `LauncherModel` puts the normal game's services and state aside and uses Bullroarer's.
+`BullroarerFiles` has the test server's game, `SharedSettings` looks after the settings that both games use, and `TestServerCertificate` decides about the expired certificate. In the app, `BullroarerWatch` knows whether the server is up. While Bullroarer is chosen, `LauncherModel` sets the normal game's services and state aside and uses Bullroarer's. So think of it as a second game that borrows the same window.
 
 - **Its server is asked by a loop of its own.** Nothing about the other worlds waits for it, and no answer from it changes them. It can be chosen only while the normal game is ready to play, so there's always something to go back to.
 - **It starts as a clone of the normal game without `client_*.dat` and `client_*.datx`.** Those come from Bullroarer's own list. The folder is in the launcher's own, which `y:` or `z:` in the bottle leads to. If no drive does, the launcher says so before the download.

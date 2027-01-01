@@ -1,6 +1,6 @@
 # How LOTRO's launcher and patcher work
 
-What this project learned by watching the official software and testing on copies of the game. None of it is documented by SSG, and any of it can change.
+This is what I've learned by watching the official software and testing on copies of the game. Almost none of it is documented by SSG, so any of it can change.
 
 ## Rules this app follows
 
@@ -12,6 +12,8 @@ What this project learned by watching the official software and testing on copie
 - Never retry a sign-in automatically. It could lock the account.
 
 ## Running Windows programs through CrossOver
+
+Everything from LOTRO is a Windows program, so the launcher has CrossOver run it like this:
 
 ```
 /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine
@@ -44,7 +46,7 @@ C:\windows\syswow64\rundll32.exe patchclient.dll,Patch
     patch.lotro.com:6015 --language=English --productcode LOTRO --highres
 ```
 
-- **The exit code is always 0**, even on failure. Success needs the line `All patching complete.`, no `Failed` line, and no result code other than zero.
+- **The exit code is always 0**, even on failure. So you have to read the output to know how it went. Success needs the line `All patching complete.`, no `Failed` line, and no result code other than zero.
 - **An unknown language is ignored without a word**, by the patcher and by the game, and the patcher still reports success. The names are `English`, `DE` and `FR`. The patcher takes `--language=DE`, which CrossOver leaves alone. The game doesn't: it needs `--language DE`, started with `--no-convert`.
 - `--filesonly` ends at `File patching complete` instead.
 - **`--noapply` breaks the data check** (`E_NOINTERFACE`), so it works only with `--filesonly`. That preview still downloads the program files, into the game's `forward` folder, and can't see an update to game data alone.
@@ -79,14 +81,14 @@ The patcher leaves the game's loading screens alone. The official launcher fetch
 
 ## Data files
 
-The game's data is in 31 files, `client_*.dat` and `client_*.datx`, 47 GB in all.
+The game's data is in 31 files, `client_*.dat` and `client_*.datx`, 47 GB in all. You'd think the patcher would notice if one of them was damaged, but it doesn't. That's why the launcher has its own check and repair.
 
 - **The patcher doesn't notice damage.** With a data file damaged, emptied or deleted, it reported success. Only heavy damage made it fail, without naming a file.
 - **It brings SSG's originals up to date.** A file from the download list, put in place of the installed one, had the same entries as before once the patcher was done.
 - **Files belong together in sets**: `client_mesh.dat` with `client_mesh_aux_1.datx`, and the same for `surface`, `sound` and `highres`. With only one file of a set replaced, the patcher printed `Failed to check data: Unknown result code: 0x81930006`, **deleted the whole set** and ended with 0. The next run reported success without them.
 - SSG's checksums are those of the originals. Most installed files differ from them, so they can't show damage.
 
-How a file is built, with all numbers little-endian and 4 bytes long:
+Here's how a file is built. All numbers are little-endian and 4 bytes long:
 
 - At 0x140 is 0x5442, at 0x144 the block size, at 0x148 the size of the file, and at 0x160 the place of the first table.
 - A table has 2,460 bytes: 8 unknown ones, 62 pairs of size and place for the tables below it, the number of entries (up to 61) at 504, and 32 bytes for each entry from 508. Without tables below it, the first place is 0. Otherwise there's one more of them than entries.
@@ -134,7 +136,7 @@ Started with `--language DE` and `--no-convert`, both clients opened `client_loc
 
 The certificate of `gls-bullroarer.lotro.com` expired on 30 April 2026. SSG has run a test since without replacing it. It's for `*.lotro.com`, and the live servers have a newer one with the same key.
 
-An expired certificate alone wouldn't be safe to accept: once it has expired, nobody has to say anymore that its key was stolen. But the live servers still use that key, with a certificate that's valid. Whoever had stolen it could pose as those as well, without any exception here. So the app accepts the expired one only if all of this holds:
+Normally you shouldn't accept an expired certificate. Once it has expired, nobody has to say anymore that its key was stolen. But the live servers still use that same key, with a certificate that's valid. So if someone had stolen it, they could already pose as the live servers, with or without an exception here. That's why the app accepts the expired one only if all of this holds:
 
 1. The host is exactly `gls-bullroarer.lotro.com`.
 2. Nothing else is wrong. Today macOS has to say that it has expired, and nothing else. An hour before it expired, the same certificates have to be fully valid for that name, up to a root that macOS trusts. The ones above it have to be valid today.
@@ -146,12 +148,25 @@ Inside an app, macOS refuses such a certificate before the app is asked. `NSExce
 
 ## Signing in and starting the game
 
+SSG calls what you get for signing in a ticket. Think of it as a temporary pass: the game shows it instead of your password.
+
 1. `LoginAccount` (SOAP) returns a ticket and the account's subscriptions. Each has a `Status`: `Active`, `VIP`, `notVIP`, `Suspended`, `Expired`, `ExpiredTrial` or `Banned`. The official launcher turns away only `Banned`, and shows it as "Inaccessible".
 2. `TakeANumber` gives a place in the world's queue. Repeating it with the same ticket reports the same place, so waiting means asking again every 20 seconds until the number served reaches yours. Asking too often is refused. In `HResult`, only the top bit means failure. A world may have several queues. The official launcher picks one at random.
 3. The configuration's `GameClient.WIN32.ArgTemplate` is filled in and passed to `x64\lotroclient64.exe` or `lotroclient.exe`. Adding `--safe` resets the display settings.
 
-A ticket expires. [SSG's description of the service](https://gls.lotro.com/GLS.AuthServer/Service.asmx) says to use `RefreshTicket` to keep one for longer than a few minutes, but not how long either kind lasts. Measured on 1 January 2027 with `swift run lotro-probe ticket`: SSG still accepted both a new ticket and one from `RefreshTicket` after 23.5 hours, and refused both after 24 ("The supplied ticket has expired"). Renewing a ticket doesn't end the old one, and doesn't make the old one last longer. That one was renewed right after signing in, so whether renewing can go on for more than a day after that isn't known. The official launcher first renews its ticket after 3 hours, half of the configuration's `glsticketlifetime`. This one does so every hour while someone is signed in and the launcher has nothing else to do, and before playing if the ticket is older than that. It doesn't renew the normal game's ticket while Bullroarer is chosen. If SSG refuses, the old ticket stays until Play, and the person signs in again then. If there's no answer, or an error page as during maintenance, the old ticket is used for up to 18 hours after the sign-in. That leaves the 6 hours that `glsticketlifetime` promises the game. After those 18 hours, Play always renews the ticket first, and asks for a new sign-in if that fails.
+A ticket expires. [SSG's description of the service](https://gls.lotro.com/GLS.AuthServer/Service.asmx) says to use `RefreshTicket` to keep one for longer than a few minutes, but it doesn't say how long either kind lasts. So I measured it on 1 January 2027 with `swift run lotro-probe ticket`:
 
-When the patch server doesn't answer, the official launcher tries again every minute (`PatchConnectRetryInterval`). Here each try starts the patcher in CrossOver, so it's after a minute and then every 5.
+- SSG still accepted both a new ticket and one from `RefreshTicket` after 23.5 hours, and refused both after 24 ("The supplied ticket has expired").
+- Renewing a ticket doesn't end the old one, and doesn't make the old one last longer.
+- The second ticket was renewed right after signing in. So I still don't know whether you can keep renewing for more than a day after that.
 
-The ticket is a command-line argument, so other programs running as the same user can see it briefly. That's SSG's design, and the official launcher does the same.
+The official launcher first renews its ticket after 3 hours, half of the configuration's `glsticketlifetime`. This one works like this:
+
+- It renews every hour while someone is signed in and the launcher has nothing else to do, and before playing if the ticket is older than that. It doesn't renew the normal game's ticket while Bullroarer is chosen.
+- If SSG refuses, the old ticket stays until Play, and the person signs in again then.
+- If there's no answer, or an error page as during maintenance, the old ticket is used for up to 18 hours after the sign-in. That leaves the 6 hours that `glsticketlifetime` promises the game.
+- After those 18 hours, Play always renews the ticket first, and asks for a new sign-in if that fails.
+
+When the patch server doesn't answer, the official launcher tries again every minute (`PatchConnectRetryInterval`). Here, each try has to start the patcher in CrossOver, so it tries after a minute and then every 5.
+
+Just to note, the ticket is a command-line argument, so other programs running as the same user can see it briefly. That's not something I'd have chosen, but it's SSG's design and the official launcher does the same.
