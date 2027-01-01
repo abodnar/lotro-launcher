@@ -169,4 +169,4 @@ The official launcher first renews its ticket after 3 hours, half of the configu
 
 When the patch server doesn't answer, the official launcher tries again every minute (`PatchConnectRetryInterval`). Here, each try has to start the patcher in CrossOver, so it tries after a minute and then every 5.
 
-Just to note, the ticket is a command-line argument, so other programs running as the same user can see it briefly. That's not something I'd have chosen, but it's SSG's design and the official launcher does the same.
+Just to note, the ticket is a command-line argument, so other programs running as the same user can see it briefly. That's SSG's design, and it's how the official launcher behaves too.
