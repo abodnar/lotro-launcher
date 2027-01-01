@@ -46,8 +46,8 @@ import Testing
         #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty)
     }
 
-    /// SSG accepts a ticket for a day, so it's still good when the renewal goes wrong.
-    @Test(arguments: [LoginError.badReply, .unreachable], [3601, 22.9 * 3600]) func aFailedRenewalDoesNotEndTheSignIn(error: LoginError, age: TimeInterval) async {
+    /// SSG accepts a ticket for a day, and the game expects one that lasts 6 hours, so it's still good when the renewal goes wrong.
+    @Test(arguments: [LoginError.badReply, .unreachable], [3601, 17.9 * 3600]) func aFailedRenewalDoesNotEndTheSignIn(error: LoginError, age: TimeInterval) async {
         let model = await signedIn()
         outside.renewError = error
         outside.clock += age
@@ -55,12 +55,37 @@ import Testing
         #expect(outside.requests.map(\.session.ticket) == ["T"] && renewals() == 1 && logins() == 1)
     }
 
-    @Test(arguments: [LoginError.badReply, .unreachable]) func afterADayWithoutARenewalThePersonSignsInAgain(error: LoginError) async {
+    @Test(arguments: [LoginError.badReply, .unreachable]) func aSignInTooOldForTheGameIsNotUsed(error: LoginError) async {
         let model = await signedIn()
         outside.renewError = error
-        outside.clock += 23.1 * 3600
+        outside.clock += 18.1 * 3600
         await model.play()
         #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty)
+    }
+
+    /// Nobody knows whether SSG counts the day from the sign-in or from the last renewal.
+    @Test(arguments: [600, 3601]) func renewalsDoNotProlongWhatIsUsedWithoutOne(sinceRenewal: TimeInterval) async {
+        let model = await signedIn()
+        for _ in 0..<19 {
+            outside.clock += 3601
+            await model.keepSignedIn()
+        }
+        #expect(renewals() == 19)
+        outside.renewError = .unreachable
+        outside.clock += sinceRenewal
+        await model.play()
+        #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty && renewals() == 20)
+    }
+
+    @Test func aSignInThatIsStillRenewedIsUsedAfterDays() async {
+        let model = await signedIn()
+        for _ in 0..<50 {
+            outside.clock += 3601
+            await model.keepSignedIn()
+        }
+        outside.clock += 600
+        await model.play()
+        #expect(outside.requests.count == 1 && renewals() == 51 && logins() == 1)
     }
 
     @Test func aSignInIsRenewedWhileTheLauncherIsOpen() async {

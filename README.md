@@ -87,7 +87,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 If you have more than one account, choose **Add Account…** from your account name at the top right. That's also where you switch between them. Each saved account keeps its own password, last world and subscription. An account that you sign in to without **Remember with Touch ID** isn't added to the list.
 
-If the game doesn't start right after you sign in, such as while your world is down, the launcher keeps you signed in while it's open, as long as SSG allows. If it can't reach SSG, or your Mac is asleep, for about a day, you sign in again. Once the game has started, playing again takes a new sign-in.
+If the game doesn't start right after you sign in, such as while your world is down, the launcher keeps you signed in while it's open, as long as SSG allows. If it can't reach SSG, or your Mac is asleep, for most of a day, you sign in again. Once the game has started, playing again takes a new sign-in.
 
 If an account has more than one LOTRO subscription, the launcher asks which one to use, and says if SSG lists one as suspended, expired or blocked. You can try to play with any that isn't blocked.
 

@@ -213,6 +213,25 @@ final class TestServer: @unchecked Sendable {
         #expect(outside.events.filter { $0.hasPrefix("renew") } == ["renew B", "renew T"] && outside.requests.map(\.session.ticket) == ["T+"])
     }
 
+    @Test func aRefusalIsRememberedBesideTheOtherServers() async {
+        outside.saved = nil
+        tests.settings.playsAfterSignIn = false
+        let model = await opened()
+        await model.signIn(username: "guest", password: "x", remember: false)
+        outside.renewError = .rejected(message: "Expired")
+        outside.clock += 3601
+        await model.keepSignedIn()
+        await model.chooseWorld("Bullroarer")
+        await model.signIn(username: "guest", password: "x", remember: false)
+        outside.clock += 3601
+        await model.keepSignedIn()
+        #expect(outside.events.count { $0.hasPrefix("renew") } == 2)
+        model.leaveBullroarer()
+        outside.renewError = .unreachable
+        await model.play()
+        #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty)
+    }
+
     @Test func anotherAccountChosenThereBringsItsOwnWorld() async throws {
         outside.logins.append(Credentials(username: "you", password: "pw2"))
         tests.settings.accountID = "id me"

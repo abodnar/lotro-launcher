@@ -279,7 +279,7 @@ struct FileDamage: Equatable {
     private struct NormalGame {
         let services: LauncherServices, center: Datacenter?, config: LauncherConfig?, lastCheck: Date?
         let links: LauncherLinks, news: [NewsItem], world: World?
-        let signedIn: (session: Session, date: Date)?, accountName, player: String?
+        let signedIn: SignIn?, accountName, player: String?
     }
     private var normalGame: NormalGame?
     let bullroarer: BullroarerWatch
@@ -330,17 +330,26 @@ struct FileDamage: Equatable {
     @ObservationIgnored private var staysAwake: (any NSObjectProtocol)?
     @ObservationIgnored private var stoppedUpdate = false
     /// Kept only until a game starts, so signing in and then pressing Play doesn't ask twice.
-    private var signedIn: (session: Session, date: Date)?
+    private var signedIn: SignIn?
+    private struct SignIn {
+        let session: Session
+        /// When SSG gave this ticket.
+        let date: Date
+        /// When the password was used. Renewals don't change it.
+        let start: Date
+
+        init(_ session: Session, date: Date, start: Date? = nil) { (self.session, self.date, self.start) = (session, date, start ?? date) }
+    }
     @ObservationIgnored private var cancelQueueing: (() -> Void)?
     @ObservationIgnored private var lastRenewal: Date?
     @ObservationIgnored private var renewing: (date: Date, task: Task<Void, Never>)?
-    /// The sign-in that SSG won't renew. It stays until Play asks for another, so whoever signed in stays chosen.
-    @ObservationIgnored private var expired: Date?
+    /// The tickets that SSG won't renew, the normal game's and Bullroarer's. The sign-in stays until Play asks for another, so whoever signed in stays chosen.
+    @ObservationIgnored private var refused: Set<Date> = []
 
     /// Often, so that what's left of a ticket's day outlasts a night of sleep.
     private static let renewalInterval: TimeInterval = 3600
-    /// SSG refused tickets after 24 hours, measured on 1 January 2027. The hour less is for the queue and the game's start.
-    private static let ticketLifetime: TimeInterval = 23 * 3600
+    /// SSG refused tickets after 24 hours, measured on 1 January 2027. The game is told that its ticket lasts 6 hours.
+    private static let ticketLifetime: TimeInterval = 18 * 3600
     /// SSG's test server has no set hours for its updates.
     private static let bullroarerCheckLifetime: TimeInterval = 3600
     /// macOS puts its own words around this.
@@ -1098,7 +1107,7 @@ struct FileDamage: Equatable {
         earlyProblem = nil
         if prompt.isChecking { early = .signingIn } else { phase = .signingIn }
         do {
-            signedIn = (try await login(services, center, username, password), services.now())
+            signedIn = SignIn(try await login(services, center, username, password), date: services.now())
         } catch {
             let message = Self.message(for: error)
             if prompt.isChecking { endEarly(problem: (message, true)) } else { phase = .needsSignIn(message: message) }
@@ -1192,7 +1201,7 @@ struct FileDamage: Equatable {
 
     /// A ticket lasts only so long, but can be traded for a new one before that. SSG's launcher does this too.
     func keepSignedIn() async {
-        guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn, signedIn.date != expired,
+        guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn, !refused.contains(signedIn.date),
               services.now().timeIntervalSince(signedIn.date) > Self.renewalInterval,
               lastRenewal.map({ services.now().timeIntervalSince($0) >= 300 }) ?? true else { return }
         await renewSignIn(services, center)
@@ -1213,10 +1222,10 @@ struct FileDamage: Equatable {
                 log?.hide(new)
                 log?.note("Sign-in renewed")
                 // Someone may have signed out or started the game in the meantime.
-                if signedIn?.date == old.date { signedIn = (new, services.now()) }
+                if signedIn?.date == old.date { signedIn = SignIn(new, date: services.now(), start: old.start) }
             } catch {
                 log?.note("The sign-in couldn't be renewed: \(Self.kind(of: error))")
-                if case LoginError.rejected = error { expired = old.date }
+                if case LoginError.rejected = error { refused.insert(old.date) }
             }
             renewing = nil
         }
@@ -1228,13 +1237,14 @@ struct FileDamage: Equatable {
 
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
-        func isOlder(than age: TimeInterval) -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > age } ?? false }
-        let name = accountName
-        if isOlder(than: Self.renewalInterval) { await renewSignIn(services, center) }
+        let name = accountName, old = signedIn
+        // Whether renewing makes more than a day of a sign-in isn't known, so an old one has to be renewed right now.
+        let isTooOld = old.map { services.now().timeIntervalSince($0.start) > Self.ticketLifetime } ?? false
+        if let old, isTooOld || services.now().timeIntervalSince(old.date) > Self.renewalInterval { await renewSignIn(services, center) }
         // The check may have ended in the meantime, and another account been chosen.
         guard name == accountName else { return .cancelled }
         // A renewal that went wrong some other way says nothing about the ticket.
-        if let signedIn, signedIn.date == expired || isOlder(than: Self.ticketLifetime) { self.signedIn = nil }
+        if let old, signedIn?.date == old.date, isTooOld || refused.contains(old.date) { signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {
             // Nobody else is signed in instead without being asked, but can be.
@@ -1247,7 +1257,7 @@ struct FileDamage: Equatable {
             guard isCurrent(account) else { return .cancelled }
             let session = try await login(services, center, saved.username, saved.password)
             guard isCurrent(account) else { return .cancelled }
-            signedIn = (session, services.now())
+            signedIn = SignIn(session, date: services.now())
             return .signedIn
         } catch CredentialError.cancelled {
             return .cancelled
