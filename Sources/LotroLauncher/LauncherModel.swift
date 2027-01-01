@@ -337,7 +337,10 @@ struct FileDamage: Equatable {
     /// The sign-in that SSG won't renew. It stays until Play asks for another, so whoever signed in stays chosen.
     @ObservationIgnored private var expired: Date?
 
-    private static let ticketLifetime: TimeInterval = 3600
+    /// Often, so that what's left of a ticket's day outlasts a night of sleep.
+    private static let renewalInterval: TimeInterval = 3600
+    /// SSG refused tickets after 24 hours, measured on 1 January 2027. The hour less is for the queue and the game's start.
+    private static let ticketLifetime: TimeInterval = 23 * 3600
     /// SSG's test server has no set hours for its updates.
     private static let bullroarerCheckLifetime: TimeInterval = 3600
     /// macOS puts its own words around this.
@@ -1190,7 +1193,7 @@ struct FileDamage: Equatable {
     /// A ticket lasts only so long, but can be traded for a new one before that. SSG's launcher does this too.
     func keepSignedIn() async {
         guard phase.isSettled, early == .idle, !isQuitting, let services, let center, let signedIn, signedIn.date != expired,
-              services.now().timeIntervalSince(signedIn.date) > Self.ticketLifetime,
+              services.now().timeIntervalSince(signedIn.date) > Self.renewalInterval,
               lastRenewal.map({ services.now().timeIntervalSince($0) >= 300 }) ?? true else { return }
         await renewSignIn(services, center)
     }
@@ -1225,12 +1228,13 @@ struct FileDamage: Equatable {
 
     /// Uses the saved password, unless someone signed in a moment ago.
     private func authenticate(_ services: LauncherServices, _ center: Datacenter) async -> Authentication {
-        func isOld() -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > Self.ticketLifetime } ?? false }
+        func isOlder(than age: TimeInterval) -> Bool { signedIn.map { services.now().timeIntervalSince($0.date) > age } ?? false }
         let name = accountName
-        if isOld() { await renewSignIn(services, center) }
+        if isOlder(than: Self.renewalInterval) { await renewSignIn(services, center) }
         // The check may have ended in the meantime, and another account been chosen.
         guard name == accountName else { return .cancelled }
-        if isOld() { signedIn = nil }
+        // A renewal that went wrong some other way says nothing about the ticket.
+        if let signedIn, signedIn.date == expired || isOlder(than: Self.ticketLifetime) { self.signedIn = nil }
         guard signedIn == nil else { return .signedIn }
         guard guest == nil, let account else {
             // Nobody else is signed in instead without being asked, but can be.

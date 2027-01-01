@@ -38,10 +38,27 @@ import Testing
         #expect(outside.requests.map(\.session.ticket) == ["T"] && renewals() == 0)
     }
 
-    @Test(arguments: [LoginError.rejected(message: "Expired"), .badReply, .unreachable]) func withoutARenewalThePersonSignsInAgain(error: LoginError) async {
+    @Test func aRefusedSignInIsNotUsed() async {
+        let model = await signedIn()
+        outside.renewError = .rejected(message: "Expired")
+        outside.clock += 3601
+        await model.play()
+        #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty)
+    }
+
+    /// SSG accepts a ticket for a day, so it's still good when the renewal goes wrong.
+    @Test(arguments: [LoginError.badReply, .unreachable], [3601, 22.9 * 3600]) func aFailedRenewalDoesNotEndTheSignIn(error: LoginError, age: TimeInterval) async {
         let model = await signedIn()
         outside.renewError = error
-        outside.clock += 3601
+        outside.clock += age
+        await model.play()
+        #expect(outside.requests.map(\.session.ticket) == ["T"] && renewals() == 1 && logins() == 1)
+    }
+
+    @Test(arguments: [LoginError.badReply, .unreachable]) func afterADayWithoutARenewalThePersonSignsInAgain(error: LoginError) async {
+        let model = await signedIn()
+        outside.renewError = error
+        outside.clock += 23.1 * 3600
         await model.play()
         #expect(model.phase == .needsSignIn(message: nil) && outside.requests.isEmpty)
     }

@@ -87,7 +87,7 @@ The password is saved only if you sign in with Touch ID turned on. It's encrypte
 
 If you have more than one account, choose **Add Account…** from your account name at the top right. That's also where you switch between them. Each saved account keeps its own password, last world and subscription. An account that you sign in to without **Remember with Touch ID** isn't added to the list.
 
-If the game doesn't start right after you sign in, such as while your world is down, the launcher keeps you signed in while it's open, as long as SSG allows. Once the game has started, playing again takes a new sign-in.
+If the game doesn't start right after you sign in, such as while your world is down, the launcher keeps you signed in while it's open, as long as SSG allows. If it can't reach SSG, or your Mac is asleep, for about a day, you sign in again. Once the game has started, playing again takes a new sign-in.
 
 If an account has more than one LOTRO subscription, the launcher asks which one to use, and says if SSG lists one as suspended, expired or blocked. You can try to play with any that isn't blocked.
 
@@ -97,7 +97,7 @@ If an account has more than one LOTRO subscription, the launcher asks which one 
 
 Playing has only been tested on macOS 15. If you play on macOS 26 or 27, please open an issue to say whether it works.
 
-Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or with a subscription that's suspended, expired or blocked. How long SSG lets you stay signed in hasn't been measured. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. SSG hasn't sent an important alert since the launcher can show them, so that has only been tested with made-up ones. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
+Waiting in a login queue, and leaving it, hasn't come up in real use yet. Neither has playing with more than one account, or with a subscription that's suspended, expired or blocked. Nobody has signed in to Bullroarer or played there with this launcher yet, and what its server says while a test is open hasn't been seen. SSG hasn't sent an important alert since the launcher can show them, so that has only been tested with made-up ones. The launcher has replaced damaged data files only in tests, not in a real game. Updates, repairs and server failures were tested with LOTRO's real patcher on copies of the game.
 
 ## If something goes wrong
 
